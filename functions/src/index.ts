@@ -19,7 +19,7 @@ import {
   settle,
   sweepDecision,
 } from "../../src/lib/resolve";
-import { NewCall, validateNewCall } from "../../src/lib/calls";
+import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall } from "../../src/lib/calls";
 import { buildPreview } from "../../src/lib/previews";
 import { canDispute, canVote, disputeResult, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
 import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
@@ -121,6 +121,8 @@ export const createCall = onCall(async (request) => {
   const side = data.side;
   const stake = typeof data.stake === "number" ? data.stake : NaN;
   const arenaId = typeof data.arenaId === "string" ? data.arenaId : "";
+  // when picks close: "halfway" (the default), "before" it settles, or a time they picked
+  const closes: CloseChoice = data.closes === "before" || typeof data.closes === "number" ? data.closes : "halfway";
 
   const uid = request.auth.uid;
   const now = Date.now();
@@ -133,6 +135,12 @@ export const createCall = onCall(async (request) => {
   const problem = validateNewCall(call, uid, now);
   if (problem) {
     throw new HttpsError("invalid-argument", problem);
+  }
+  // saved on the call now and never changed after
+  const closesAt = closeTimeFor(closes, now, call.deadline);
+  const closeProblem = validateCloseTime(closesAt, now, call.deadline);
+  if (closeProblem) {
+    throw new HttpsError("invalid-argument", closeProblem);
   }
   if (side !== "yes" && side !== "no") {
     throw new HttpsError("invalid-argument", "Pick your side");
@@ -165,6 +173,7 @@ export const createCall = onCall(async (request) => {
       outcome: null,
       voidReason: null,
       createdAt: now,
+      closesAt,
       resolvedAt: null,
     };
 
@@ -233,6 +242,8 @@ export const takeSide = onCall(async (request) => {
     if (problem) throw new HttpsError("failed-precondition", problem);
 
     const position: Position = { uid, predictionId, arenaId: prediction.arenaId, side: side as Side, stake, createdAt: now };
+    // the person the call is about can pick a side on it too. it only ever moves their tokens
+    if (prediction.subjectId === uid) position.onSelf = true;
     tx.set(positionRef, position);
     tx.update(userRef, { tokens: user.tokens - stake });
   });

@@ -1,9 +1,10 @@
 import { PublicPreview } from "@/lib/types";
 import Avatar from "./ui/Avatar";
 import AvatarStack from "./ui/AvatarStack";
-import SplitBar from "./ui/SplitBar";
+import SplitRing, { SelfTag } from "./ui/SplitRing";
 import SignInButton from "./SignInButton";
 import InviteSteps from "./InviteSteps";
+import Logo from "./ui/Logo";
 
 // a shared call link, opened by someone who's signed out (probably from a group chat).
 // shows the call from its public preview (previews/{callId}), then "Join [arena] with Google".
@@ -30,13 +31,12 @@ export default function SharedCallInvite({
     }
   }
 
-  // the split bar sizes each side by its share of the pot, which is 1 / its multiplier
-  const share = (m: number | null) => (m ? 1 / m : 0);
+  const picksOpen = preview ? Date.now() < preview.closesAt : false;
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
   return (
     <main className="invite">
-      <h1 className="wordmark">Colosseum</h1>
+      <Logo full />
       <p className="arena-tag">{arenaName} arena</p>
 
       {preview && (
@@ -57,17 +57,22 @@ export default function SharedCallInvite({
 
           <div className="card invite-call">
             <p className="invite-call-text">{preview.text}</p>
-            <SplitBar
+            <SplitRing
               yesCount={preview.yes.faces.length}
               noCount={preview.no.faces.length}
-              yesTokens={share(preview.yes.multiplier)}
-              noTokens={share(preview.no.multiplier)}
-              yesMultiplier={preview.yes.multiplier}
-              noMultiplier={preview.no.multiplier}
+              yesTotal={preview.yes.total}
+              noTotal={preview.no.total}
+              state={picksOpen ? "open" : "closed"}
             />
             <div className="call-people">
-              <AvatarStack faces={preview.yes.faces} size={26} ring="var(--cream)" />
-              <AvatarStack faces={preview.no.faces} size={26} ring="var(--cream)" />
+              <span className="call-people-side">
+                <AvatarStack faces={preview.yes.faces} size={26} ring="var(--cream)" />
+                {preview.yes.faces.some((f) => f.onSelf) && <SelfTag />}
+              </span>
+              <span className="call-people-side">
+                {preview.no.faces.some((f) => f.onSelf) && <SelfTag />}
+                <AvatarStack faces={preview.no.faces} size={26} ring="var(--cream)" />
+              </span>
             </div>
             <div className="invite-call-foot">
               <span>

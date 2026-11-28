@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { callInviteUrl, formatGlory, namesYouFirst, tokenProfit } from "@/format";
+import { callInviteUrl, formatGlory, tokenProfit } from "@/format";
+import { PickNames } from "./CallCard";
+import { SelfTag } from "./ui/SplitRing";
 import { Arena, Position, Prediction } from "@/lib/types";
 import ShareButton from "./ShareButton";
 import AvatarStack from "./ui/AvatarStack";
@@ -39,29 +41,40 @@ export default function ResultSummary({
         {call.status === "disputed" ? "Disputed" : "Settled"} · <span className={`side-pill ${call.outcome}`}>{call.outcome?.toUpperCase()}</span>
       </p>
       {/* the same headline as the result screen, or just the result if you weren't in it */}
-      <h3>{!mine ? `Result: ${call.outcome?.toUpperCase()}` : won ? "Called it." : "Not this time."}</h3>
+      <h3>{!mine ? `Settled · ${call.outcome?.toUpperCase()}` : won ? "Called it." : "Not this time."}</h3>
 
-      {gloryChange !== null && (
+      {/* a pick on yourself only ever moves tokens */}
+      {gloryChange !== null && mine?.onSelf && (
         <p className="result-summary-mine">
-          <span className="big-number glory">
+          <span className={`big-number ${won ? "win" : "loss"}`}>{tokenLine}</span>
+          <span className="result-summary-tokens">
+            <SelfTag />
+          </span>
+        </p>
+      )}
+      {gloryChange !== null && !mine?.onSelf && (
+        <p className="result-summary-mine">
+          <span className={`big-number ${won ? "win" : "loss"}`}>
             {gloryChange >= 0 ? "+" : "−"}
             {formatGlory(Math.abs(gloryChange))}
           </span>{" "}
           <span className="estimate-unit">Glory</span>
-          <span className="result-summary-tokens">{tokenLine}</span>
+          <span className={`result-summary-tokens ${won ? "win" : "loss"}`}>{tokenLine}</span>
         </p>
       )}
 
       <div className="result-who small">
         <AvatarStack faces={right.map((p) => faceFor(p.uid))} size={26} max={4} ring="var(--cream)" />
-        <strong>Called it</strong>
-        <span className="result-names">{right.length ? namesYouFirst(right.map((p) => p.uid), myUid, nameOf) : "Nobody"}</span>
+        <strong className="win">Called it</strong>
+        <span className="result-names">{right.length ? <PickNames picks={right} myUid={myUid} nameOf={nameOf} /> : "Nobody"}</span>
       </div>
       {wrong.length > 0 && (
         <div className="result-who small">
           <AvatarStack faces={wrong.map((p) => faceFor(p.uid))} size={26} max={4} ring="var(--cream)" />
-          <strong>Missed</strong>
-          <span className="result-names">{namesYouFirst(wrong.map((p) => p.uid), myUid, nameOf)}</span>
+          <strong className="loss">Missed</strong>
+          <span className="result-names">
+            <PickNames picks={wrong} myUid={myUid} nameOf={nameOf} />
+          </span>
         </div>
       )}
 

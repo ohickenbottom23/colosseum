@@ -1,12 +1,12 @@
 /* ---------- colors ----------
-   gold is ONLY for Glory, ranks, the wordmark, and the one main button on a screen.
+   gold is ONLY for Glory, ranks, the logo, the one main button on a screen, and wins on garnet.
    YES is always blue and NO is always orange, with dark text on both. */
 :root {
   --garnet: #73000a; /* page background */
   --garnet-deep: #5a0008; /* panels and the nav */
   --panel-border: #8a2a2f;
   --cream: #f7f0e3; /* cards, and text on garnet */
-  --cream-muted: rgba(247, 240, 227, 0.7); /* quieter text on garnet */
+  --cream-muted: #e6cfc9; /* quieter text on garnet (never the dark gray, it disappears there) */
   --ink: #2a0a0c; /* text on cream cards */
   --muted: #6b4e4a; /* quieter text on cream cards */
   --gold: #c9a227;
@@ -15,6 +15,8 @@
   --on-side: #1b1410; /* text on YES and NO */
   --error-on-garnet: #ffb4b4;
   --error-on-cream: #a3001a;
+  --win-on-cream: #2e7d32; /* wins on cream cards. on garnet, wins are gold */
+  --topic: #8c6a2e; /* the "?" circle for calls about a thing, not a person */
 }
 
 * {
@@ -46,11 +48,6 @@ h1 {
   text-transform: uppercase;
   color: var(--cream);
   margin: 0 0 16px;
-}
-
-h1.wordmark {
-  font-size: 56px;
-  color: var(--gold);
 }
 
 /* section labels: Inter 800, 12px, spaced out, all caps */
@@ -135,8 +132,15 @@ button.secondary {
   border: 2px solid var(--cream-muted);
 }
 
-button:disabled {
-  opacity: 0.6;
+/* disabled buttons are an outline, never a faded fill (faded gold turns a muddy brown) */
+button:disabled,
+button.main:disabled,
+button.chip.talk:disabled {
+  background: transparent;
+  color: var(--cream-muted);
+  border: 2px solid var(--cream-muted);
+  opacity: 1;
+  cursor: default;
 }
 
 /* looks like a plain link, on purpose so it's not a big scary button */
@@ -467,6 +471,13 @@ main > .call-meta {
 .small-left {
   margin-top: 4px !important;
   font-size: 13px;
+  color: var(--cream-muted);
+}
+
+/* on cream cards it's the dark muted color */
+.estimate .small-left,
+.call .small-left,
+.result .small-left {
   color: var(--muted);
 }
 
@@ -643,73 +654,6 @@ main.with-tabs {
   font-size: 12px;
   font-weight: 700;
   opacity: 0.8;
-}
-
-/* YES vs NO. the labels sit on top of the bar */
-.split {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.split-heads {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--font-anton), Impact, sans-serif;
-  font-size: 30px;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
-.split-heads .yes {
-  color: var(--yes);
-}
-
-.split-heads .no {
-  color: var(--no);
-}
-
-/* "· be first" next to a side nobody's on. smaller than the big YES / NO */
-.split-heads .be-first {
-  font-family: var(--font-inter), sans-serif;
-  font-size: 14px;
-  font-weight: 800;
-  text-transform: none;
-  vertical-align: middle;
-}
-
-.split-bar {
-  position: relative;
-  display: flex;
-  height: 26px;
-  border-radius: 999px;
-  overflow: hidden;
-  justify-content: space-between; /* when both sides are empty, the slivers sit at the two ends */
-  background: rgba(128, 112, 108, 0.3); /* the empty track, shows on both cream and garnet */
-}
-
-.split.big .split-bar {
-  height: 14px;
-}
-
-.split-bar .seg-yes {
-  background: var(--yes);
-}
-
-.split-bar .seg-no {
-  background: var(--no);
-}
-
-.split-labels {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--on-side);
 }
 
 /* shield with a roman numeral */
@@ -901,7 +845,7 @@ a.rank-strip {
   box-shadow: 0 0 0 5px var(--garnet-deep), 0 6px 14px rgba(0, 0, 0, 0.35);
 }
 
-/* home header: wordmark, tokens, you */
+/* home header: logo, tokens, you */
 .home-header {
   display: flex;
   align-items: center;
@@ -909,11 +853,7 @@ a.rank-strip {
   margin: -24px 0 16px;
 }
 
-h1.wordmark.small {
-  flex: 1;
-  margin: 0;
-  font-size: 34px;
-}
+
 
 .token-chip {
   padding: 6px 12px;
@@ -972,16 +912,6 @@ a.call-link {
   min-height: 24px;
 }
 
-.call-people-no {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--muted);
-}
-
 /* "Called out": a call about you */
 .called-out .plain-link {
   display: flex;
@@ -1005,13 +935,6 @@ a.call-link {
   margin: 2px 0 0;
   font-size: 14px;
   font-weight: 700;
-}
-
-.called-out-left {
-  align-self: flex-start;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .called-out-text {
@@ -1302,8 +1225,13 @@ label.check input {
 
 .podium-glory {
   margin: 2px 0 8px;
-  font-size: 13px;
+  font-size: 11px;
   color: var(--cream-muted);
+  /* one line, cut off with "..." if a name is long */
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .place-1 .podium-glory {
@@ -1386,12 +1314,7 @@ a.call-out-link {
   margin-bottom: 28px;
 }
 
-.wordmark-small {
-  font-family: var(--font-anton), Impact, sans-serif;
-  font-size: 24px;
-  text-transform: uppercase;
-  color: var(--gold);
-}
+
 
 h1.called-it,
 h1.not-this-time {
@@ -1407,6 +1330,7 @@ h1.called-it {
 
 h1.not-this-time {
   font-size: 56px;
+  color: var(--cream-muted);
 }
 
 .result-call {
@@ -1498,6 +1422,18 @@ h1.not-this-time {
   color: var(--ink);
 }
 
+/* both halves stay on one line */
+.result-card-meta {
+  gap: 10px;
+}
+
+.result-card-meta > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .result-line {
   margin: 18px 0 12px;
   font-size: 16px;
@@ -1548,10 +1484,7 @@ main.invite {
   min-height: 100dvh;
 }
 
-main.invite h1.wordmark {
-  font-size: 44px;
-  margin-bottom: 12px;
-}
+
 
 .arena-tag {
   margin: 0 0 20px;
@@ -1681,7 +1614,7 @@ button.chip.talk {
 }
 
 button.chip.talk:disabled {
-  opacity: 0.45;
+  border-style: dashed;
 }
 
 /* a quick reaction in the thread: a bold chip, so it stands out from typed comments */
@@ -1792,10 +1725,9 @@ a.card-link {
 
 /* ---------- motion (phase 6). quick, and off when the phone asks for reduced motion ---------- */
 
-/* the split bar slides when someone picks a side */
-.split-bar .seg-yes,
-.split-bar .seg-no {
-  transition: width 300ms ease-out, background-color 300ms ease-out;
+/* the ring slides when someone picks a side */
+.ring-arc {
+  transition: stroke-dasharray 300ms ease-out, stroke-dashoffset 300ms ease-out;
 }
 
 /* the rank bar fills when glory changes */
@@ -1827,8 +1759,7 @@ a.card-link {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .split-bar .seg-yes,
-  .split-bar .seg-no,
+  .ring-arc,
   .rank-seg .fill {
     transition: none;
   }
@@ -1937,7 +1868,7 @@ a.card-link {
 
 /* the icon circle for calls about a thing, not a person */
 .avatar.topic {
-  background: var(--garnet-deep);
+  background: var(--topic);
   color: var(--cream);
 }
 
@@ -2066,9 +1997,351 @@ main.invite.landing .how-it-works {
   margin-top: 0;
 }
 
-/* its one line under the wordmark */
+/* its one line under the logo */
 .landing-tagline {
   margin: 0 0 24px;
   font-size: 18px;
   font-weight: 700;
+}
+
+/* ---------- wins and losses ----------
+   on garnet a win is gold and a loss is the light muted color. on cream cards a win is green
+   and a loss is garnet. the + and - signs and "Called it" / "Missed" always stay */
+.win {
+  color: var(--gold);
+}
+
+.loss {
+  color: var(--cream-muted);
+}
+
+.call .win,
+.card .win,
+.result .win,
+.estimate .win {
+  color: var(--win-on-cream);
+}
+
+.call .loss,
+.card .loss,
+.result .loss,
+.estimate .loss {
+  color: var(--garnet);
+}
+
+/* info lines stay on one line and cut off with "..." instead of wrapping */
+.one-line {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.call-status {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* ---------- the logo: the arena icon and COLOSSEUM in Anton, both gold ---------- */
+h1.logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.logo-icon {
+  height: 26px;
+  width: auto;
+}
+
+.logo-word {
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-weight: 400;
+  font-size: 30px;
+  line-height: 1;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+/* the full one on the sign in and shared link pages */
+h1.logo.full {
+  flex: none;
+  justify-content: center;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+h1.logo.full .logo-icon {
+  height: 50px;
+}
+
+h1.logo.full .logo-word {
+  font-size: 46px;
+}
+
+.result-top h1.logo .logo-word {
+  font-size: 24px;
+}
+
+.result-top h1.logo .logo-icon {
+  height: 20px;
+}
+
+/* ---------- the ring chart: YES vs NO, the pot in the middle, a legend beside it ---------- */
+.split-ring {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ring {
+  position: relative;
+  flex: none;
+  width: 76px;
+  height: 76px;
+}
+
+.split-ring.big .ring {
+  width: 150px;
+  height: 150px;
+}
+
+.ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg); /* so the arcs start at the top */
+}
+
+.ring circle {
+  fill: none;
+  stroke-width: 13;
+}
+
+.split-ring.big .ring circle {
+  stroke-width: 11;
+}
+
+.ring-track {
+  stroke: rgba(107, 78, 74, 0.18);
+}
+
+.panel .ring-track {
+  stroke: rgba(230, 207, 201, 0.18);
+}
+
+.ring-arc.yes {
+  stroke: var(--yes);
+}
+
+.ring-arc.no {
+  stroke: var(--no);
+}
+
+.ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.ring-pot {
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 18px;
+}
+
+.split-ring.big .ring-pot {
+  font-size: 34px;
+}
+
+.ring-pot-label {
+  margin-top: 2px;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.split-ring.big .ring-pot-label {
+  font-size: 11px;
+}
+
+.panel .ring-pot-label,
+.panel .ring-meta {
+  color: var(--cream-muted);
+}
+
+.ring-legend {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ring-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.split-ring.big .ring-row {
+  font-size: 16px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+/* next to the big ring there's less room, so "4 people · 80" drops under YES / NO */
+.split-ring.big .ring-meta {
+  order: 1;
+  flex-basis: 100%;
+  padding-left: 16px;
+  font-size: 13px;
+}
+
+.split-ring.big .ring-legend {
+  gap: 14px;
+}
+
+.ring-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ring-dot.yes {
+  background: var(--yes);
+}
+
+.ring-dot.no {
+  background: var(--no);
+}
+
+.ring-side {
+  font-weight: 800;
+}
+
+.ring-meta {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.ring-right {
+  margin-left: auto;
+  flex: none;
+  font-weight: 800;
+}
+
+.ring-right.be-first {
+  font-weight: 700;
+  font-style: italic;
+}
+
+/* the faces under the ring, one stack per side */
+.call-people-side {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* the little tag by a pick made by the person the call is about */
+.self-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1.5px solid currentColor;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.called-out-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------- Make a call ---------- */
+/* the settle chips and picks close chips each fit on one row */
+.chips.one-row {
+  flex-wrap: nowrap;
+}
+
+.chips.one-row button.chip {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 4px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* a cream and gold switch instead of the phone's blue checkbox */
+button.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+  background: none;
+  color: var(--cream);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.toggle {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--garnet-deep);
+  border: 2px solid var(--cream-muted);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+
+.toggle.on {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--cream);
+  transition: transform 150ms ease-out;
+}
+
+.toggle.on .toggle-knob {
+  transform: translateX(18px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toggle,
+  .toggle-knob {
+    transition: none;
+  }
 }

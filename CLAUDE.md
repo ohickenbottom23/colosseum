@@ -20,22 +20,27 @@ Social prediction game for college students. Friends in an arena (their friend g
 
 Never use gambling words in anything a user sees. Say "call" or "prediction", not "bet" or "line". Say "back it" or "pick a side", not "wager". Glory is the reward, not "payout".
 
-- Multipliers say "return": "3.0x return", "1.1x return". Never "payout", "pays", or "odds".
+- Multipliers say "return": "3.0x return", "1.1x return". Never "payout", "pays", or "odds". (The ring's legend shows just "1.8x".)
+- Info lines use these exact words, on one line (cut off with "..." rather than wrapping), with short times (45m, 13h, 1d): "Picks close in 13h", "Picks closed · settles in 1d", "Waiting on Maya to settle", "Settled · NO", and "Called it" / "Missed" for results. Never "Got it wrong", "resolves", or "deadline passed".
 - Groups are called "arenas" everywhere a user can see.
 
 ## Game rules
 
 Calls
 - Free text plus a yes/no side. Tagged with a subject, either a person or a plain label like "the weather".
-- You can't make a call about yourself, but you can pick a side on a call about you.
+- You can't make a call about yourself (checked on the server too), but you can pick a side on a call about you, either side.
+  - That pick is marked `onSelf` by the server. It wins or loses tokens like anyone's (its tokens are in the pot), but it never changes the subject's Glory (0 both ways), never moves their rank, and doesn't count toward their wins or calls, so it doesn't touch the leaderboard score.
+  - Everyone else is settled exactly like normal. The subject's pick even counts toward other people's contrarian share.
+  - Wherever picks are listed, an "On yourself" tag sits next to it. The called-out card says "Picks on yourself win tokens, not Glory."
 - The subject of a call can delete it.
 - Deadline presets: tonight, this week, this month, or a custom date.
+- When picks close is chosen on Make a call: Halfway (the default), Right before (at the settle time), or a time they pick. It's saved on the call as `closesAt` when it's posted and never changes. It can't be after the settle time, and picks stay open at least 5 minutes. Calls from before this was a choice close halfway.
 - Posted to exactly one arena. Only its members can see it, pick a side, or react. A call about a person needs that person to be in the arena.
 
 Playing
 - Stake any whole number of tokens you have. The stake comes out of your balance right away.
 - The creator backs their own call when posting, and that one pick can be 0 tokens, so running out never stops anyone making a call. Everyone else puts in at least 1. A 0 stake wins and loses no tokens and no Glory.
-- Sides are locked once picked.
+- Sides are locked once picked, and nobody can pick after picks close.
 - The creator can pick a side too. If nobody besides the creator joins, the call is voided.
 
 Resolution
@@ -67,6 +72,7 @@ Glory
 - contrarian = share of other players who picked the opposite side (0 to 1)
 - stakeFactor = stake / 50, capped at 2
 - Kept to one decimal place, so tiny stakes still win and lose a little
+- A pick on a call about yourself gets 0 Glory either way (see Calls)
 - Leaderboard score = glory x (wins + 5) / (calls + 10), all time
 
 Ranks (logic in `src/lib/ranks.ts`, tiers in `RANKS` in `src/lib/constants.ts`)
@@ -89,7 +95,8 @@ Trash talk
 
 Multipliers
 - A side's multiplier = the whole pot / total staked on that side. When previewing a pick, include the player's own stake in both.
-- Shown as "1.1x return" (see Wording). It matches `settle` give or take a token of rounding, and there's a test for that.
+- Shown as "1.1x return" on the pick buttons and "1.8x" in the ring's legend, always one decimal. It matches `settle` give or take a token of rounding, and there's a test for that.
+- A side with nobody on it shows "be first" while picks are open and "—" once they close, never "1.0x". Settled calls show "Called it" / "Missed" instead of multipliers.
 
 All the numbers are in `src/lib/constants.ts` and will get tuned after real people play.
 
@@ -123,23 +130,28 @@ Not yet: activity feed, notifications, streaks, seasons, any monetization.
 Colors (CSS variables in `src/app/globals.css`, use the variables, not raw hex)
 - Garnet #73000A page background, deep garnet #5A0008 for panels and the nav, panel border #8A2A2F
 - Cream #F7F0E3 for cards, ink #2A0A0C for card text, muted #6B4E4A for quiet card text
-- Gold #C9A227 ONLY for Glory, ranks, the wordmark, and the one main button on a screen (`button.main` or `a.button`). Nothing else: not headings, labels, chips, links, banners, or tabs.
+- Quiet text on the garnet background is #E6CFC9. Never the dark gray there, it disappears.
+- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the share toggle when on, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
+- Wins and losses look different. On cream cards, wins are green #2E7D32 and losses garnet #73000A. On garnet, wins are gold and losses #E6CFC9. Keep the + and − signs and the words "Called it" / "Missed".
+- Disabled buttons are an outline, never a faded fill.
+- The "?" avatar for calls about a thing is a warm #8C6A2E circle.
 - On cream cards Glory is garnet instead of gold, because gold on cream is too faint to read
 - YES is #5B8FC7 and NO is #F2A65A everywhere, with #1B1410 text on both
 
 Type
-- Anton for the wordmark, rank names, and big numbers. Inter for everything else.
+- Anton for the logo, rank names, and big numbers. Inter for everything else.
+- The logo (`Logo` in `src/app/ui/`) is the gold arena icon (`public/brand/colosseum-logo/svg/colosseum-icon-gold.svg`) next to COLOSSEUM in Anton, gold. Small in headers, full size on the sign in and signed-out shared link pages. Not the serif wordmark files. The favicon, apple touch icon and install icons are the files in `public/brand/colosseum-logo/app-icons/`.
 - Section labels (`h2`, `.label`, form field labels) are Inter 800, 12px, letterspaced, all caps
 
 Pieces (in `src/app/ui/`, reuse these instead of rebuilding them)
 - `Avatar`: Google profile photo, falling back to initials on a colored circle (the color comes from the uid)
 - `AvatarStack`: overlapping faces with "+N"
-- `SplitBar`: YES vs NO, split by tokens on each side, with each side's multiplier
+- `SplitRing`: YES vs NO as a ring (YES #5B8FC7, NO #F2A65A, a small gap between), the pot in the middle with "POT" under it, and a legend row per side: dot, YES/NO, "4 people · 80", and the multiplier. About 76px on cards, 150px on the call page. `CallRing` builds it from a call's picks, and `SelfTag` is the "On yourself" tag
 - `RankShield`: shield with a Roman numeral, dashed when on the line
 - `RankBar`: 5 segments, one per rank, the next one filling up
 
 Motion (CSS only, no animation library)
-- The split bar slides (300ms) when someone picks, the rank bar fills (500ms) when Glory changes, the shield flips (600ms) on a rank up
+- The ring slides (300ms) when someone picks, the rank bar fills (500ms) when Glory changes, the shield flips (600ms) on a rank up
 - Keep motion quick, and turn it off under `@media (prefers-reduced-motion: reduce)`
 
 ## More background

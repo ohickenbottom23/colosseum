@@ -67,8 +67,9 @@ export function redoResult(
   const undone: Player = {
     tokens: user.tokens - old.result.tokenChange,
     glory: applyGlory(user.glory, -gloryMoved),
-    wins: user.wins - (old.result.won ? 1 : 0),
-    calls: user.calls - 1,
+    // a pick on yourself never counted toward your record, so there's nothing to take back there
+    wins: user.wins - (!old.result.onSelf && old.result.won ? 1 : 0),
+    calls: user.calls - (old.result.onSelf ? 0 : 1),
     rankTier: rankUntouched ? old.rankResult.before : user.rankTier,
     onTheLine: rankUntouched ? old.rankResult.onTheLineBefore ?? false : user.onTheLine,
   };

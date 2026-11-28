@@ -26,12 +26,13 @@ import {
   deletePayouts,
   previewIfRight,
 } from "./resolve";
-import { deadlineFromPreset, validateNewCall, NewCall } from "./calls";
+import { deadlineFromPreset, validateNewCall, NewCall, closeTimeFor, validateCloseTime } from "./calls";
 import { validateArenaName, isMember, canJoinArena, canMakeArena, canLeaveArena, canRemoveMember, ownerAfterLeaving, defaultArena } from "./arenas";
 import { REACTIONS, validateComment, isReactionType, canQuickReact, talkLines, lineUids, joinNames } from "./trashTalk";
 import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAfterFlip, redoResult } from "./disputes";
 import { playerAfter } from "./resolve";
 import { buildPreview } from "./previews";
+import { resultLine, shortTime, statusLine } from "../format";
 import { tierForGlory, rankName, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
 // little helpers so tests are shorter
@@ -913,8 +914,9 @@ describe("public previews of shared calls", () => {
       text: "Owen hits the gym 4 times this week",
       subject: { uid: "owen", name: "Owen", photoURL: "https://photo/owen" },
       subjectLabel: null,
-      yes: { faces: [{ uid: "maya", name: "Maya", photoURL: null }], multiplier: 1.5 },
-      no: { faces: [{ uid: "jake", name: "Jake", photoURL: null }], multiplier: 3 },
+      closesAt: 5 * DAY, // halfway, since this call was made before close times were a choice
+      yes: { faces: [{ uid: "maya", name: "Maya", photoURL: null }], total: 10, multiplier: 1.5 },
+      no: { faces: [{ uid: "jake", name: "Jake", photoURL: null }], total: 5, multiplier: 3 },
       reactions: 1,
       comments: 2,
     });
@@ -937,5 +939,120 @@ describe("public previews of shared calls", () => {
     expect(buildPreview({ ...open, status: "disputed" }, "Third Floor", positions, users, [])).toBeNull();
     expect(buildPreview({ ...open, status: "void" }, "Third Floor", positions, users, [])).toBeNull();
     expect(buildPreview({ ...open, text: "" }, "Third Floor", positions, users, [])).toBeNull();
+  });
+});
+
+describe("picking a side on a call about yourself", () => {
+  // owen is who the call is about. he picks NO on himself, maya and jake pick YES, sam picks NO
+  const self = { ...pos("owen", "no", 20), onSelf: true };
+  const positions = [pos("maya", "yes", 30), pos("jake", "yes", 10), self, pos("sam", "no", 40)];
+  const sameButNotSelf = positions.map((p) => ({ ...p, onSelf: undefined }));
+
+  it("wins and loses tokens like anyone, but never Glory", () => {
+    for (const outcome of ["yes", "no"] as const) {
+      const owen = settle(positions, outcome).find((p) => p.uid === "owen")!;
+      const asNormal = settle(sameButNotSelf, outcome).find((p) => p.uid === "owen")!;
+      expect(owen.tokenChange).toBe(asNormal.tokenChange); // his tokens are in the pot like anyone's
+      expect(owen.gloryChange).toBe(0);
+      expect(owen.onSelf).toBe(true);
+      expect(owen.won).toBe(outcome === "no");
+    }
+  });
+
+  it("everyone else's Glory and tokens move exactly like normal", () => {
+    for (const outcome of ["yes", "no"] as const) {
+      const others = settle(positions, outcome).filter((p) => p.uid !== "owen");
+      const asNormal = settle(sameButNotSelf, outcome).filter((p) => p.uid !== "owen");
+      expect(others).toEqual(asNormal);
+    }
+  });
+
+  it("doesn't touch Glory, wins, calls, or rank, only tokens", () => {
+    const owen = makeUser({ uid: "owen", glory: 160, tokens: 30, wins: 4, calls: 9, rankTier: 2, onTheLine: true });
+    // a loss while on the line would normally drop him a rank. not on himself
+    const loss = { uid: "owen", tokenChange: 0, gloryChange: 0, won: false, onSelf: true };
+    const after = playerAfter(owen, loss, true);
+    expect(after.player).toEqual({ tokens: 30, glory: 160, wins: 4, calls: 9, rankTier: 2, onTheLine: true });
+    // still gets a result screen, with nothing moving on it
+    expect(after.rankResult).toEqual({ before: 2, after: 2, onTheLine: true, onTheLineBefore: true, gloryBefore: 160, gloryAfter: 160 });
+
+    const win = { uid: "owen", tokenChange: 45, gloryChange: 0, won: true, onSelf: true };
+    expect(playerAfter(owen, win, true).player).toMatchObject({ tokens: 75, glory: 160, wins: 4, calls: 9 });
+  });
+
+  it("a voided call refunds it like any other pick", () => {
+    expect(refundAll([self])).toEqual([{ uid: "owen", tokenChange: 20, gloryChange: 0, won: false }]);
+  });
+
+  it("a dispute that flips it redoes only the tokens", () => {
+    const owen = makeUser({ uid: "owen", glory: 160, tokens: 30, wins: 4, calls: 9, rankTier: 2, onTheLine: false });
+    const asYes = settle(positions, "yes").find((p) => p.uid === "owen")!; // he lost
+    const first = playerAfter(owen, asYes, true);
+    const asNo = settle(positions, "no").find((p) => p.uid === "owen")!; // the vote says he won
+    const redone = redoResult(first.player, { result: asYes, rankResult: first.rankResult! }, asNo);
+    expect(redone.player).toEqual({ ...first.player, tokens: 30 + asNo.tokenChange });
+  });
+
+  it("the If you're right preview shows no Glory for yourself", () => {
+    expect(previewIfRight([pos("maya", "yes", 30)], "owen", "no", 20, true).gloryChange).toBe(0);
+    expect(previewIfRight([pos("maya", "yes", 30)], "owen", "no", 20).gloryChange).toBeGreaterThan(0);
+  });
+
+  it("shows on the public preview so people can see which side they took", () => {
+    const users = new Map([["owen", { displayName: "Owen Park", photoURL: null }]]);
+    const call = makePrediction({ text: "Owen goes to the gym", subjectId: "owen" });
+    const preview = buildPreview(call, "Third Floor", [self], users, [])!;
+    expect(preview.no.faces).toEqual([{ uid: "owen", name: "Owen", photoURL: null, onSelf: true }]);
+  });
+});
+
+describe("when picks close", () => {
+  const now = 1000 * DAY;
+  const deadline = now + 4 * DAY;
+
+  it("halfway, right before it settles, or a time you pick", () => {
+    expect(closeTimeFor("halfway", now, deadline)).toBe(now + 2 * DAY);
+    expect(closeTimeFor("before", now, deadline)).toBe(deadline);
+    expect(closeTimeFor(now + DAY, now, deadline)).toBe(now + DAY);
+  });
+
+  it("can't close after the call settles, or before picks have had a few minutes", () => {
+    expect(validateCloseTime(deadline, now, deadline)).toBeNull();
+    expect(validateCloseTime(deadline + 1, now, deadline)).toBe("Picks can't close after the call settles");
+    expect(validateCloseTime(now + 60 * 1000, now, deadline)).toBe("Picks have to stay open at least 5 minutes");
+    expect(validateCloseTime(NaN, now, deadline)).toBe("Pick when picks close");
+    // halfway on the shortest call (10 minutes) is still allowed
+    expect(validateCloseTime(closeTimeFor("halfway", now, now + 10 * 60 * 1000), now, now + 10 * 60 * 1000)).toBeNull();
+  });
+
+  it("the call keeps the time it was posted with, and older calls close halfway", () => {
+    expect(picksCloseAt(makePrediction({ createdAt: 0, deadline: 10 * DAY, closesAt: 9 * DAY }))).toBe(9 * DAY);
+    expect(picksCloseAt(makePrediction({ createdAt: 0, deadline: 10 * DAY }))).toBe(5 * DAY);
+  });
+});
+
+describe("info line wording (the same words everywhere)", () => {
+  const HOUR = 60 * 60 * 1000;
+  const call = makePrediction({ createdAt: 0, deadline: 3 * DAY, closesAt: DAY });
+
+  it("short times", () => {
+    expect(shortTime(13 * HOUR + 59 * 60 * 1000)).toBe("13h");
+    expect(shortTime(DAY + 5 * HOUR)).toBe("1d");
+    expect(shortTime(45 * 60 * 1000)).toBe("45m");
+    expect(shortTime(10)).toBe("1m");
+  });
+
+  it("says where a call is at", () => {
+    expect(statusLine(call, DAY, DAY - 13 * HOUR, "Maya Lee")).toBe("Picks close in 13h");
+    expect(statusLine(call, DAY, 2 * DAY - HOUR, "Maya Lee")).toBe("Picks closed · settles in 1d");
+    expect(statusLine(call, DAY, 3 * DAY + HOUR, "Maya Lee")).toBe("Waiting on Maya to settle");
+    expect(statusLine({ ...call, status: "resolved", outcome: "no" }, DAY, 4 * DAY, "Maya Lee")).toBe("Settled · NO");
+  });
+
+  it("results say Called it or Missed, with tokens as profit", () => {
+    const won = { stake: 10, result: { tokenChange: 30, gloryChange: 12, won: true } };
+    expect(resultLine(won, false)).toBe("Called it. +12 Glory, +20 tokens");
+    expect(resultLine({ stake: 10, result: { tokenChange: 0, gloryChange: -5, won: false } }, false)).toBe("Missed. −5 Glory, −10 tokens");
+    expect(resultLine({ ...won, onSelf: true, result: { ...won.result, gloryChange: 0 } }, false)).toBe("Called it on yourself. +20 tokens");
   });
 });

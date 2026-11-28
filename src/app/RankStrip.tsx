@@ -28,13 +28,13 @@ export default function RankStrip({ player }: { player: User }) {
       <RankShield key={flips} tier={tier} size={34} onTheLine={onTheLine} flip={flips > 0} />
       <div className="rank-strip-main">
         <p className="rank-name">{rankName(tier)}</p>
-        <p className="rank-meta">
+        <p className="rank-meta one-line">
           <strong className="glory">{formatGlory(player.glory)} Glory</strong> · {player.wins} of {player.calls} right
         </p>
       </div>
       <div className="rank-strip-side">
         <RankBar tier={tier} progress={next.progress} onTheLine={onTheLine} />
-        <p className="rank-next">{onTheLine ? "On the line" : next.nextName ? `${next.toGo} to ${next.nextName}` : "Top rank"}</p>
+        <p className="rank-next one-line">{onTheLine ? "On the line" : next.nextName ? `${next.toGo} to ${next.nextName}` : "Top rank"}</p>
       </div>
     </Link>
   );

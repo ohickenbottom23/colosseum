@@ -1,4 +1,4 @@
-import { MAX_CALL_TEXT, MAX_LABEL, MIN_DEADLINE_MS, MAX_DEADLINE_MS } from "./constants";
+import { MAX_CALL_TEXT, MAX_LABEL, MIN_CLOSE_MS, MIN_DEADLINE_MS, MAX_DEADLINE_MS } from "./constants";
 import { canCreate } from "./resolve";
 
 export type DeadlinePreset = "tonight" | "week" | "month" | "custom";
@@ -54,5 +54,23 @@ export function validateNewCall(call: NewCall, creatorId: string, now: number): 
   if (call.deadline < now + MIN_DEADLINE_MS) return "The deadline has to be at least 10 minutes away";
   if (call.deadline > now + MAX_DEADLINE_MS) return "The deadline can't be more than a year away";
 
+  return null;
+}
+
+// when picks close, picked on Make a call: halfway to the deadline, right before it settles
+// (at the deadline), or a time they choose (a number)
+export type CloseChoice = "halfway" | "before" | number;
+
+export function closeTimeFor(choice: CloseChoice, now: number, deadline: number): number {
+  if (choice === "halfway") return now + Math.floor((deadline - now) / 2);
+  if (choice === "before") return deadline;
+  return choice;
+}
+
+// null means it's fine. picks stay open at least a few minutes, and can't close after the call settles
+export function validateCloseTime(closesAt: number, now: number, deadline: number): string | null {
+  if (!Number.isFinite(closesAt)) return "Pick when picks close";
+  if (closesAt < now + MIN_CLOSE_MS) return "Picks have to stay open at least 5 minutes";
+  if (closesAt > deadline) return "Picks can't close after the call settles";
   return null;
 }

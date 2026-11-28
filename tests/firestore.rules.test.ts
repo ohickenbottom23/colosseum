@@ -213,6 +213,11 @@ describe("predictions", () => {
     await assertFails(deleteDoc(doc(as("maya"), "predictions/p1")));
   });
 
+  it("nobody can change when picks close, or mark a pick as on yourself, from the app", async () => {
+    await assertFails(updateDoc(doc(as("maya"), "predictions/p1"), { closesAt: Date.now() + 999999 }));
+    await assertFails(updateDoc(doc(as("jake"), "predictions/p1/positions/jake"), { onSelf: true }));
+  });
+
   it("disputes and votes go through the server too, nobody can stuff the ballot", async () => {
     await assertFails(updateDoc(doc(as("maya"), "predictions/p1"), { status: "disputed", disputedAt: Date.now() }));
     await assertFails(updateDoc(doc(as("maya"), "predictions/p1"), { "votes.maya": "yes" }));

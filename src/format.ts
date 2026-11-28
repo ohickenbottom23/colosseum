@@ -1,30 +1,30 @@
 import { hasNoTakers, settle } from "./lib/resolve";
 import { Position, Prediction, Side } from "./lib/types";
 
-// "3 days", "5 hours", etc. until a time, or null if it already passed
-export function timeUntil(time: number, now: number): string | null {
-  const ms = time - now;
-  if (ms <= 0) return null;
-
-  const minutes = Math.floor(ms / 60000);
+// short times for one-line info: "45m", "13h", "3d". rounds down, and never less than 1m
+export function shortTime(ms: number): string {
+  const minutes = Math.max(Math.floor(ms / 60000), 1);
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
-
-  if (days >= 1) return days === 1 ? "1 day" : `${days} days`;
-  if (hours >= 1) return hours === 1 ? "1 hour" : `${hours} hours`;
-  return minutes <= 1 ? "1 minute" : `${minutes} minutes`;
+  if (days >= 1) return `${days}d`;
+  if (hours >= 1) return `${hours}h`;
+  return `${minutes}m`;
 }
 
-// "3 days left", or "Deadline passed"
-export function timeLeft(deadline: number, now: number): string {
-  const left = timeUntil(deadline, now);
-  return left ? `${left} left` : "Deadline passed";
+// "13h left", or "Time's up"
+export function timeLeft(time: number, now: number): string {
+  return time > now ? `${shortTime(time - now)} left` : "Time's up";
 }
 
-// "Picks close in 2 days", or "Picks closed"
-export function picksCloseText(closeAt: number, now: number): string {
-  const left = timeUntil(closeAt, now);
-  return left ? `Picks close in ${left}` : "Picks closed";
+// the one line that says where a call is at, word for word the same everywhere:
+// "Picks close in 13h", "Picks closed · settles in 1d", "Waiting on Maya to settle", "Settled · NO"
+export function statusLine(call: Prediction, closeAt: number, now: number, creatorName: string): string {
+  if (call.status === "resolved") return `Settled · ${call.outcome?.toUpperCase()}`;
+  if (call.status === "disputed") return `Disputed · ${call.outcome?.toUpperCase()}`;
+  if (call.status === "void") return "Didn't count";
+  if (now < closeAt) return `Picks close in ${shortTime(closeAt - now)}`;
+  if (now < call.deadline) return `Picks closed · settles in ${shortTime(call.deadline - now)}`;
+  return `Waiting on ${creatorName.split(" ")[0]} to settle`;
 }
 
 // glory is kept to one decimal, but don't show ".0"
@@ -40,16 +40,22 @@ export function tokenProfit(n: number): string {
 
 // how a finished call went for you, in plain words. tokens are shown as profit (what you got
 // minus what you put in), so a refund is "no tokens won or lost"
-export function resultLine(mine: { stake: number; result?: { tokenChange: number; gloryChange: number; won: boolean } }, voided: boolean): string {
+export function resultLine(
+  mine: { stake: number; onSelf?: boolean; result?: { tokenChange: number; gloryChange: number; won: boolean } },
+  voided: boolean
+): string {
   const result = mine.result;
   if (!result) return "";
   const profit = result.tokenChange - mine.stake;
   // the only time a voided call gives you less back is when you took down a call about yourself
   if (voided && profit < 0) return `You took it down, so you lost what you had on it: ${tokenProfit(profit)}`;
   if (voided) return "No tokens won or lost";
-  if (mine.stake === 0) return result.won ? "You were right, with nothing on it" : "You were wrong, with nothing on it";
-  if (result.won) return `You were right. +${formatGlory(result.gloryChange)} Glory, ${tokenProfit(profit)}`;
-  return `You were wrong. −${formatGlory(-result.gloryChange)} Glory, ${tokenProfit(profit)}`;
+  const how = result.won ? "Called it" : "Missed";
+  if (mine.stake === 0) return `${how}, with nothing on it`;
+  // a pick on yourself only ever moves tokens
+  if (mine.onSelf) return `${how} on yourself. ${tokenProfit(profit)}`;
+  if (result.won) return `${how}. +${formatGlory(result.gloryChange)} Glory, ${tokenProfit(profit)}`;
+  return `${how}. −${formatGlory(-result.gloryChange)} Glory, ${tokenProfit(profit)}`;
 }
 
 // why a call didn't count
@@ -67,14 +73,6 @@ export function callText(text: string): string {
   return text || REMOVED_TEXT;
 }
 
-// the time line on a home card for an open call:
-// "Picks close in 2 days", then "Picks closed · resolves in 23 hours", then "Deadline passed"
-export function cardTimeText(closeAt: number, deadline: number, now: number): string {
-  if (now < closeAt) return picksCloseText(closeAt, now);
-  const left = timeUntil(deadline, now);
-  return left ? `Picks closed · resolves in ${left}` : "Deadline passed";
-}
-
 // invite links. a call link carries the arena's invite code, so opening it also lets you join
 export function arenaInviteUrl(origin: string, inviteCode: string): string {
   return `${origin}/join/${inviteCode}`;
@@ -90,43 +88,27 @@ export function errorText(err: unknown, fallback = "Something went wrong"): stri
   return err.message.replace(/\s*\[\d{3}\]$/, "");
 }
 
-// "2d left", "5h left", "20m left" for tight spots like card corners
-export function shortLeft(time: number, now: number): string {
-  const ms = time - now;
-  if (ms <= 0) return "done";
-  const minutes = Math.floor(ms / 60000);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-  if (days >= 1) return `${days}d left`;
-  if (hours >= 1) return `${hours}h left`;
-  return `${Math.max(minutes, 1)}m left`;
-}
-
-// "today", "tomorrow", "Friday" if it's within the next week, otherwise "Dec 12"
-export function dayText(time: number, now: number): string {
-  const d = new Date(time);
-  const today = new Date(now);
-  const tomorrow = new Date(now);
-  tomorrow.setDate(today.getDate() + 1);
-  if (d.toDateString() === today.toDateString()) return "today";
-  if (d.toDateString() === tomorrow.toDateString()) return "tomorrow";
-  if (time - now < 6 * 24 * 60 * 60 * 1000) return d.toLocaleDateString("en-US", { weekday: "long" });
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
-// "Sunday, Nov 29": the exact day, for when a call settles
-export function fullDay(time: number): string {
-  return new Date(time).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
-}
-
-// "Thursday at 9pm"
-export function dayAndTime(time: number, now: number): string {
+// "6:00am", "11:59pm"
+export function clockTime(time: number): string {
   const d = new Date(time);
   const hour = d.getHours() % 12 || 12;
-  const minutes = d.getMinutes();
-  const ampm = d.getHours() < 12 ? "am" : "pm";
-  const clock = minutes === 0 ? `${hour}${ampm}` : `${hour}:${String(minutes).padStart(2, "0")}${ampm}`;
-  return `${dayText(time, now)} at ${clock}`;
+  return `${hour}:${String(d.getMinutes()).padStart(2, "0")}${d.getHours() < 12 ? "am" : "pm"}`;
+}
+
+// "Sun, Nov 29 at 11:59pm": exactly when a call settles
+export function dateAndClock(time: number): string {
+  const day = new Date(time).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return `${day} at ${clockTime(time)}`;
+}
+
+// "Fri at 6:00am" within the next week, otherwise "Dec 12 at 6:00am"
+export function dayAndClock(time: number, now: number): string {
+  const d = new Date(time);
+  const day =
+    time - now < 6 * 24 * 60 * 60 * 1000
+      ? d.toLocaleDateString("en-US", { weekday: "short" })
+      : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${day} at ${clockTime(time)}`;
 }
 
 // the confirm line before settling, saying what it does to everyone's tokens:
@@ -156,12 +138,4 @@ export function settleSummary(call: Prediction, positions: Position[], outcome: 
   const shown = parts.length > 4 ? [...parts.slice(0, 3), `${parts.length - 3} more`] : parts;
   const line = shown.join(", ");
   return line.charAt(0).toUpperCase() + line.slice(1) + ".";
-}
-
-// "You, Sam, Maya": a list of people with you first
-export function namesYouFirst(uids: string[], myUid: string, nameOf: (uid: string) => string): string {
-  return [...uids]
-    .sort((a, b) => Number(b === myUid) - Number(a === myUid))
-    .map((u) => (u === myUid ? "You" : nameOf(u).split(" ")[0]))
-    .join(", ");
 }

@@ -7,3 +7,6 @@ next-env.d.ts
 .firebase/
 functions/lib/
 .emulator-data/
+# the emulators' own temp folders, left behind if a save gets cut off. the real save is .emulator-data
+firebase-export-*
+.DS_Store

@@ -71,6 +71,15 @@ async function newPlayer(name: string) {
   return player;
 }
 
+// make a call look like one from before close times were a choice (those close halfway)
+async function makeOldStyle(callId: string) {
+  await fetch(`${FIRESTORE}/predictions/${callId}?updateMask.fieldPaths=closesAt`, {
+    method: "PATCH",
+    headers: ADMIN,
+    body: JSON.stringify({ fields: {} }),
+  });
+}
+
 // maya makes an arena, jake joins it, and maya posts a call in it with a deadline tomorrow
 async function setUp() {
   const maya = await newPlayer("Maya");
@@ -171,7 +180,7 @@ describe("public previews of shared calls", { timeout: 60000 }, () => {
     await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 5 });
     const preview = await waitFor(() => previewOf(callId), (p) => !!p && facesOn(p, "no").length === 1);
 
-    expect(fieldNames(preview)).toEqual(["arenaName", "comments", "no", "reactions", "subject", "subjectLabel", "text", "yes"]);
+    expect(fieldNames(preview)).toEqual(["arenaName", "closesAt", "comments", "no", "reactions", "subject", "subjectLabel", "text", "yes"]);
     expect(preview.fields.arenaName.stringValue).toBe("Third Floor");
     expect(preview.fields.text.stringValue).toBe("It snows this weekend");
     expect(facesOn(preview, "yes")).toEqual(["Maya"]);
@@ -259,6 +268,7 @@ describe("picking a side through takeSide", { timeout: 30000 }, () => {
 
   it("is turned down after the halfway point, and nothing changes", async () => {
     const { jake, callId } = await setUp();
+    await makeOldStyle(callId);
     // posted 2 days ago with the deadline tomorrow, so picks closed half a day ago
     await setCreatedAt(callId, Date.now() - 2 * DAY);
 
@@ -272,6 +282,7 @@ describe("picking a side through takeSide", { timeout: 30000 }, () => {
 
   it("is turned down just past the halfway point too", async () => {
     const { jake, callId } = await setUp();
+    await makeOldStyle(callId);
     // posted a day ago with the deadline a day from now, so halfway passed a moment ago
     await setCreatedAt(callId, Date.now() - DAY - 1000);
 
@@ -627,5 +638,93 @@ describe("disputes", { timeout: 60000 }, () => {
     await callFunction("runSweep", maya.token, {});
     expect(await disputeStatus(callId)).toEqual({ status: "resolved", outcome: "yes", voidReason: null });
     expect(await tokensOf(sam.uid)).toBe(samBefore);
+  });
+});
+
+async function userStats(uid: string) {
+  const f = (await readDoc(`users/${uid}`)).fields;
+  const num = (v: { integerValue?: string; doubleValue?: number }) => Number(v.integerValue ?? v.doubleValue);
+  return { tokens: num(f.tokens), glory: num(f.glory), wins: num(f.wins), calls: num(f.calls), rankTier: num(f.rankTier) };
+}
+
+describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
+  it("is marked, moves your tokens, and never your Glory or record", async () => {
+    const { arenaId, maya, jake } = await setUp(); // maya's setUp call holds 10 of her tokens
+    const made = await callFunction("createCall", maya.token, {
+      arenaId,
+      text: "Jake goes to the gym 4 times",
+      subjectId: jake.uid,
+      deadline: Date.now() + DAY,
+      side: "yes",
+      stake: 10,
+    });
+    const callId = made.result.id as string;
+    expect(await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 20 })).toEqual({ result: { ok: true } });
+    expect((await readDoc(`predictions/${callId}/positions/${jake.uid}`)).fields.onSelf.booleanValue).toBe(true);
+    // maya made the call, it isn't about her, so her pick isn't marked
+    expect((await readDoc(`predictions/${callId}/positions/${maya.uid}`)).fields.onSelf).toBeUndefined();
+
+    const jakeBefore = await userStats(jake.uid); // 30 tokens after his 20
+    const mayaBefore = await userStats(maya.uid);
+    await setDeadline(callId, Date.now() - 60 * 1000);
+    await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
+
+    // jake was right about himself: his 20 back plus maya's 10, and nothing else moves
+    const jakeAfter = await userStats(jake.uid);
+    expect(jakeAfter).toEqual({ ...jakeBefore, tokens: jakeBefore.tokens + 30 });
+    // maya lost to him like she would to anyone: 25 x (10 / 50) = 5 Glory, and it counts on her record
+    const mayaAfter = await userStats(maya.uid);
+    expect(mayaAfter.glory).toBe(Math.max(100, mayaBefore.glory - 5));
+    expect(mayaAfter.calls).toBe(mayaBefore.calls + 1);
+    expect(mayaAfter.wins).toBe(mayaBefore.wins);
+
+    // his result says it was on himself, so the screens can say so
+    const result = (await readDoc(`predictions/${callId}/positions/${jake.uid}`)).fields.result.mapValue.fields;
+    expect(result.onSelf.booleanValue).toBe(true);
+    expect(Number(result.gloryChange.integerValue ?? result.gloryChange.doubleValue)).toBe(0);
+  });
+
+  it("you still can't make a call about yourself", async () => {
+    const { arenaId, maya } = await setUp();
+    expect(
+      await callFunction("createCall", maya.token, { arenaId, text: "I win", subjectId: maya.uid, deadline: Date.now() + DAY, side: "yes", stake: 5 })
+    ).toEqual({ error: "You can't make a call about yourself" });
+  });
+});
+
+describe("when picks close", { timeout: 60000 }, () => {
+  const base = { text: "Close test", subjectLabel: "test", side: "yes", stake: 5 };
+
+  it("is saved with the call: halfway by default, right before it settles, or a time you pick", async () => {
+    const { arenaId, maya } = await setUp();
+    const deadline = Date.now() + 4 * DAY;
+    const closesAt = async (extra: object) => {
+      const made = await callFunction("createCall", maya.token, { ...base, arenaId, deadline, ...extra });
+      return Number((await readDoc(`predictions/${made.result.id}`)).fields.closesAt.integerValue);
+    };
+    expect(Math.abs((await closesAt({})) - (Date.now() + 2 * DAY))).toBeLessThan(60 * 1000);
+    expect(await closesAt({ closes: "before" })).toBe(deadline);
+    expect(await closesAt({ closes: Date.now() + DAY })).toBeGreaterThan(Date.now());
+  });
+
+  it("can't close after the call settles, or right away", async () => {
+    const { arenaId, maya } = await setUp();
+    const deadline = Date.now() + DAY;
+    expect(await callFunction("createCall", maya.token, { ...base, arenaId, deadline, closes: deadline + 1000 })).toEqual({
+      error: "Picks can't close after the call settles",
+    });
+    expect(await callFunction("createCall", maya.token, { ...base, arenaId, deadline, closes: Date.now() + 1000 })).toEqual({
+      error: "Picks have to stay open at least 5 minutes",
+    });
+  });
+
+  it("picks are turned down after the chosen time", async () => {
+    const { arenaId, maya, jake } = await setUp();
+    const made = await callFunction("createCall", maya.token, { ...base, arenaId, deadline: Date.now() + DAY, closes: "before" });
+    const callId = made.result.id as string;
+    await setCallTime(callId, "closesAt", Date.now() - 1000);
+    expect(await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 5 })).toEqual({
+      error: "Picks are closed for this call",
+    });
   });
 });

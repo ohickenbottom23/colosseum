@@ -13,13 +13,13 @@ import TakeDown from "../../TakeDown";
 import TrashTalk from "../../TrashTalk";
 import DisputeBox from "../../DisputeBox";
 import ResultSummary from "../../ResultSummary";
-import SplitBar from "../../ui/SplitBar";
+import { CallRing, SelfTag } from "../../ui/SplitRing";
 import AvatarStack from "../../ui/AvatarStack";
 import Avatar, { faceOf } from "../../ui/Avatar";
 import { BackIcon } from "../../ui/Icons";
-import { subjectFace } from "../../CallCard";
+import { SideFaces, subjectFace } from "../../CallCard";
 import { useAuthUser, usePlayer, usePlayers } from "@/hooks";
-import { callInviteUrl, callText, dayText, formatGlory, picksCloseText, resultLine, settleSummary, timeLeft, voidReasonText, errorText } from "@/format";
+import { callInviteUrl, callText, dayAndClock, formatGlory, resultLine, settleSummary, statusLine, timeLeft, voidReasonText, errorText } from "@/format";
 import { canDelete, canResolve, canTakeSide, picksCloseAt, previewIfRight } from "@/lib/resolve";
 import { DAILY_TOKENS, RESOLVE_WINDOW_MS } from "@/lib/constants";
 import { formatMultiplier, rankOutlook, sideMultiplier, tierForGlory } from "@/lib/ranks";
@@ -160,7 +160,9 @@ export default function CallPage() {
   // what you'd get if you're right, recalculated as you type a stake
   const amount = Number(stake);
   const validStake = !!player && Number.isInteger(amount) && amount >= 1 && amount <= player.tokens;
-  const preview = side && validStake ? previewIfRight(positions, authUser.uid, side, amount) : null;
+  // a pick on a call about yourself wins tokens, never Glory
+  const isSelf = call.subjectId === authUser.uid;
+  const preview = side && validStake ? previewIfRight(positions, authUser.uid, side, amount, isSelf) : null;
 
   // what each side returns. once you've typed a stake it counts yours, like the real thing would
   const myStake = validStake ? { uid: authUser.uid, stake: amount } : undefined;
@@ -175,7 +177,7 @@ export default function CallPage() {
 
   // would this pick rank you up if you're right, or drop you if you're wrong?
   const outlook =
-    preview && player
+    preview && player && !isSelf
       ? rankOutlook(
           { glory: player.glory, rankTier: player.rankTier ?? tierForGlory(player.glory), onTheLine: player.onTheLine ?? false },
           amount,
@@ -251,10 +253,8 @@ export default function CallPage() {
       <p className={call.text ? "call-big" : "call-big removed"}>{callText(call.text)}</p>
       {call.status === "open" && (
         <div className="call-when">
-          <span className="closes">{picksCloseText(closeAt, now)}</span>
-          <span className="settles">
-            {now < call.deadline ? `Settles ${dayText(call.deadline, now)}` : timeLeft(call.deadline, now)}
-          </span>
+          <span className="closes one-line">{statusLine(call, closeAt, now, nameOf(call.creatorId))}</span>
+          {now < call.deadline && <span className="settles one-line">Settles {dayAndClock(call.deadline, now)}</span>}
         </div>
       )}
 
@@ -306,21 +306,10 @@ export default function CallPage() {
         />
       )}
 
-      {/* who's on each side. stakes stay private */}
+      {/* who's on each side and how much is on it */}
       <div className="panel sides">
-        <SplitBar
-          big
-          yesCount={yes.length}
-          noCount={no.length}
-          yesTokens={yes.reduce((sum, p) => sum + p.stake, 0)}
-          noTokens={no.reduce((sum, p) => sum + p.stake, 0)}
-          yesMultiplier={sideMultiplier(positions, "yes")}
-          noMultiplier={sideMultiplier(positions, "no")}
-        />
-        <div className="side-faces">
-          <AvatarStack faces={yes.map((p) => faceOf(p.uid, players))} max={6} />
-          <AvatarStack faces={no.map((p) => faceOf(p.uid, players))} max={6} />
-        </div>
+        <CallRing call={call} positions={positions} now={now} big />
+        <SideFaces positions={positions} faceFor={(u) => faceOf(u, players)} size={30} ring="var(--garnet-deep)" />
       </div>
 
       {/* the creator settles it after the deadline */}
@@ -361,17 +350,18 @@ export default function CallPage() {
       )}
 
       {waitingOnResult && !isCreator && (
-        <p className="muted">Waiting on {nameOf(call.creatorId)} to settle.</p>
+        <p className="muted one-line">Waiting on {nameOf(call.creatorId).split(" ")[0]} to settle</p>
       )}
 
       {mine ? (
         call.status === "open" && (
           <p className="picked">
-            You picked <strong>{mine.side.toUpperCase()}</strong> {mine.stake === 0 ? "with no stake" : `with ${mine.stake} tokens`}.
+            You picked <strong>{mine.side.toUpperCase()}</strong> {mine.stake === 0 ? "with no stake" : `with ${mine.stake} tokens`}{" "}
+            {mine.onSelf && <SelfTag />}
           </p>
         )
       ) : !canStillPick ? (
-        call.status === "open" && !waitingOnResult && <p className="muted">Picks are closed. The result comes after the deadline.</p>
+        call.status === "open" && !waitingOnResult && <p className="muted one-line">{statusLine(call, closeAt, now, nameOf(call.creatorId))}</p>
       ) : !player ? (
         <p>Loading...</p>
       ) : player.tokens === 0 ? (
@@ -424,7 +414,7 @@ export default function CallPage() {
               <p className="estimate-label">If you&apos;re right</p>
               <div className="estimate-grid">
                 <div>
-                  <span className="big-number">{myMultiplier ? formatMultiplier(myMultiplier) : "1.0x"}</span>
+                  <span className="big-number">{myMultiplier ? formatMultiplier(myMultiplier) : "—"}</span>
                   <span className="estimate-unit">Return</span>
                 </div>
                 <div>
@@ -433,10 +423,11 @@ export default function CallPage() {
                   <span className="estimate-unit">Tokens</span>
                 </div>
                 <div>
-                  <span className="big-number glory">+{formatGlory(preview.gloryChange)}</span>
+                  <span className="big-number glory">{isSelf ? "0" : `+${formatGlory(preview.gloryChange)}`}</span>
                   <span className="estimate-unit">Glory</span>
                 </div>
               </div>
+              {isSelf && <p className="outlook">Picks on yourself win tokens, not Glory.</p>}
               {outlook?.upTo && <p className="outlook up">Ranks you up to {outlook.upTo}</p>}
               {outlook?.dropTo && <p className="outlook drop">Lose this and you drop to {outlook.dropTo}</p>}
               <p className="small-left">Estimate. It changes as more people pick a side.</p>

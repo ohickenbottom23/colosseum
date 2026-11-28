@@ -11,9 +11,10 @@ export function canCreate(creatorId: string, subjectId: string | null): boolean 
   return subjectId !== creatorId;
 }
 
-// picks close halfway between when a call is posted and its deadline, so people
-// can't wait until the answer is obvious and still get the same glory
+// when picks close: the time chosen when the call was posted. calls from before that was a
+// choice close halfway between when they were posted and their deadline
 export function picksCloseAt(prediction: Prediction): number {
+  if (typeof prediction.closesAt === "number") return prediction.closesAt;
   return prediction.createdAt + Math.floor((prediction.deadline - prediction.createdAt) / 2);
 }
 
@@ -93,6 +94,21 @@ export function playerAfter(user: Player, payout: Payout, counted: boolean): { p
   const stats = applyPayout(user, payout, counted);
   if (!counted) return { player: { ...stats, ...before }, rankResult: null };
 
+  // a pick on yourself: just the tokens. glory, wins, calls, and rank stay where they were
+  if (payout.onSelf) {
+    return {
+      player: { tokens: user.tokens + payout.tokenChange, glory: user.glory, wins: user.wins, calls: user.calls, ...before },
+      rankResult: {
+        before: before.rankTier,
+        after: before.rankTier,
+        onTheLine: before.onTheLine,
+        onTheLineBefore: before.onTheLine,
+        gloryBefore: user.glory,
+        gloryAfter: user.glory,
+      },
+    };
+  }
+
   const rank = nextRankState(before, stats.glory, payout.won);
   return {
     player: { ...stats, rankTier: rank.rankTier, onTheLine: rank.onTheLine },
@@ -123,6 +139,11 @@ export function settle(positions: Position[], outcome: Side): Payout[] {
     const won = p.side === outcome;
     let gloryChange;
 
+    // a pick on a call about yourself wins or loses tokens like anyone's, but never Glory
+    if (p.onSelf) {
+      return { uid: p.uid, tokenChange: tokenReturns.get(p.uid) ?? 0, gloryChange: 0, won, onSelf: true };
+    }
+
     if (won) {
       const contrarian = contrarianScore(p.uid, p.side, positions);
       gloryChange = gloryForWin(p.stake, contrarian);
@@ -142,8 +163,8 @@ export function settle(positions: Position[], outcome: Side): Payout[] {
 // what you'd get if you picked this side and turned out right, given everyone's picks so far.
 // it runs the real settle() so the estimate always matches the real payout math.
 // it's only an estimate because more people can still pick a side
-export function previewIfRight(positions: Position[], uid: string, side: Side, stake: number): Payout {
-  const mine: Position = { uid, predictionId: "", arenaId: "", side, stake, createdAt: 0 };
+export function previewIfRight(positions: Position[], uid: string, side: Side, stake: number, onSelf = false): Payout {
+  const mine: Position = { uid, predictionId: "", arenaId: "", side, stake, onSelf, createdAt: 0 };
   const withMine = [...positions.filter((p) => p.uid !== uid), mine];
   return settle(withMine, side).find((p) => p.uid === uid)!;
 }

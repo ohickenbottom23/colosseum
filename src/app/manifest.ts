@@ -14,10 +14,10 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: "#73000A",
     theme_color: "#73000A",
     icons: [
-      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      // android crops these into a circle or squircle, so the C sits further in
-      { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/brand/colosseum-logo/app-icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/brand/colosseum-logo/app-icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      // android crops these into a circle or squircle. the arena sits well inside, so the same image works
+      { src: "/brand/colosseum-logo/app-icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }

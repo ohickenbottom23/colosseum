@@ -62,6 +62,7 @@ export interface Prediction {
   outcome: Side | null;
   voidReason: VoidReason | null;
   createdAt: number;
+  closesAt?: number; // when picks close. chosen when it's posted and never changed (older calls close halfway)
   resolvedAt: number | null;
   // disputes. a call can be disputed once, in the 24 hours after it's settled
   disputedBy?: string;
@@ -76,6 +77,7 @@ export interface Position {
   arenaId: string; // copied from the call so the rules can check membership cheaply
   side: Side;
   stake: number;
+  onSelf?: boolean; // the person the call is about picked a side on it: tokens only, never Glory or record
   createdAt: number;
   result?: Payout; // filled in when the call is settled or voided
   rankResult?: RankResult; // filled in when the call is settled (not voided), for the result screen
@@ -97,6 +99,7 @@ export interface Payout {
   tokenChange: number; // what they get back, 0 if they lost
   gloryChange: number;
   won: boolean;
+  onSelf?: boolean; // a pick on a call about yourself. 0 Glory and it doesn't count toward your record
 }
 
 // trash talk. the one thing the app writes straight to Firestore, since it never touches
@@ -120,6 +123,7 @@ export interface PreviewFace {
   uid: string; // so a face with no photo gets its usual color
   name: string; // first name only
   photoURL: string | null;
+  onSelf?: boolean; // the person the call is about, on their own call
 }
 
 export interface PublicPreview {
@@ -127,8 +131,9 @@ export interface PublicPreview {
   text: string;
   subject: PreviewFace | null; // the person it's about
   subjectLabel: string | null; // or the thing it's about, like "the weather"
-  yes: { faces: PreviewFace[]; multiplier: number | null };
-  no: { faces: PreviewFace[]; multiplier: number | null };
+  closesAt: number; // when picks close, so a closed call never says "be first"
+  yes: { faces: PreviewFace[]; total: number; multiplier: number | null }; // total = tokens on that side
+  no: { faces: PreviewFace[]; total: number; multiplier: number | null };
   reactions: number;
   comments: number;
 }

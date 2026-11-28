@@ -6,7 +6,7 @@ import { signOut } from "firebase/auth";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "@/firebase";
 import { useAuthUser, useCallPositions, useLatestTalk, useMyArenas, useMyPositions, usePlayer, usePlayers, useSeenResults } from "@/hooks";
-import { resultLine, timeUntil } from "@/format";
+import { resultLine, shortTime } from "@/format";
 import { Prediction } from "@/lib/types";
 import { picksCloseAt } from "@/lib/resolve";
 import { canVote } from "@/lib/disputes";
@@ -18,6 +18,7 @@ import Landing from "./Landing";
 import NewArenaForm from "./NewArenaForm";
 import RankStrip from "./RankStrip";
 import Avatar, { faceOf } from "./ui/Avatar";
+import Logo from "./ui/Logo";
 
 export default function Home() {
   const { authUser, loading, setupError, granted } = useAuthUser();
@@ -130,32 +131,37 @@ export default function Home() {
 
   // how long you have left to settle one of your calls
   function settleNote(c: Prediction): string {
-    const left = timeUntil(c.deadline + RESOLVE_WINDOW_MS, now);
-    return left ? `${left} left to settle` : "Time to settle is up";
+    const end = c.deadline + RESOLVE_WINDOW_MS;
+    return end > now ? `${shortTime(end - now)} left to settle` : "Time to settle is up";
   }
 
-  // "You picked YES", and once the deadline's up, who it's waiting on
+  // "You picked YES" (the card's status line already says where the call is at)
   function openNote(c: Prediction): string | undefined {
     const mine = myPositions.get(c.id);
-    const waiting = now >= c.deadline ? `Waiting on ${nameOf(c.creatorId).split(" ")[0]} to settle.` : "";
-    if (mine) return `You picked ${mine.side.toUpperCase()}${waiting ? `. ${waiting}` : ""}`;
-    return waiting || undefined;
+    if (!mine) return undefined;
+    return `You picked ${mine.side.toUpperCase()}${mine.onSelf ? " on yourself" : ""}`;
   }
 
-  // what to say under a finished call
-  function recentNote(c: Prediction): string {
+  // what to say under a finished call ("Settled · NO" is already on the card)
+  function recentNote(c: Prediction): string | undefined {
     const mine = myPositions.get(c.id);
-    if (c.status === "disputed") return `Result: ${c.outcome?.toUpperCase()}, but it's disputed. Waiting on the vote`;
+    if (c.status === "disputed") return "Disputed. Waiting on the vote";
     if (c.status === "void") {
-      if (mine?.result) return `Didn't count. ${resultLine(mine, true)}`;
-      if (c.voidReason === "not_resolved" && c.creatorId === authUser?.uid) return "Didn't count. You didn't settle it in time";
-      return "Didn't count";
+      if (mine?.result) return resultLine(mine, true);
+      if (c.voidReason === "not_resolved" && c.creatorId === authUser?.uid) return "You didn't settle it in time";
+      return undefined;
     }
-    if (mine?.result) return `Result: ${c.outcome?.toUpperCase()}. ${resultLine(mine, false)}`;
-    return `Result: ${c.outcome?.toUpperCase()}`;
+    return mine?.result ? resultLine(mine, false) : undefined;
   }
 
-  const card = (c: Prediction, note?: string, action?: { label: string; href: string; quiet?: boolean }) => (
+  // wins and losses look different on a settled call you were in
+  function recentTone(c: Prediction): "win" | "loss" | undefined {
+    const result = myPositions.get(c.id)?.result;
+    if (c.status !== "resolved" || !result) return undefined;
+    return result.won ? "win" : "loss";
+  }
+
+  const card = (c: Prediction, note?: string, action?: { label: string; href: string; quiet?: boolean }, noteTone?: "win" | "loss") => (
     <CallCard
       key={c.id}
       call={c}
@@ -164,6 +170,7 @@ export default function Home() {
       faceFor={faceFor}
       arenaName={arenaName(c.arenaId)}
       note={note}
+      noteTone={noteTone}
       now={now}
       latest={latestTalk[c.id]}
       action={action}
@@ -173,7 +180,7 @@ export default function Home() {
   return (
     <main className="with-tabs">
       <header className="home-header">
-        <h1 className="wordmark small">Colosseum</h1>
+        <Logo />
         {player && <span className="token-chip">{player.tokens} tokens</span>}
         <div className="me-menu">
           <button type="button" className="me-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Your account">
@@ -234,7 +241,7 @@ export default function Home() {
           <h2>Vote on these</h2>
           <ul className="calls">
             {needsVote.map((c) =>
-              card(c, `Settled ${c.outcome?.toUpperCase()}, and ${nameOf(c.disputedBy ?? "").split(" ")[0]} disputed it`, {
+              card(c, `${nameOf(c.disputedBy ?? "").split(" ")[0]} disputed it`, {
                 label: "Vote",
                 href: `/call/${c.id}`,
               })
@@ -280,7 +287,8 @@ export default function Home() {
                 recentNote(c),
                 c.status !== "void" && myPositions.get(c.id)?.rankResult
                   ? { label: "View result", href: `/result/${c.id}`, quiet: true }
-                  : undefined
+                  : undefined,
+                recentTone(c)
               )
             )}
           </ul>

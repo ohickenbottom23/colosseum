@@ -28,6 +28,7 @@ export const VOTE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const MAX_CALL_TEXT = 200;
 export const MAX_LABEL = 40; // like "the weather"
 export const MIN_DEADLINE_MS = 10 * 60 * 1000; // at least 10 minutes out
+export const MIN_CLOSE_MS = 5 * 60 * 1000; // picks stay open at least 5 minutes
 export const MAX_DEADLINE_MS = 365 * 24 * 60 * 60 * 1000; // at most a year out
 
 // leaderboard smoothing, pulls small samples toward 50%

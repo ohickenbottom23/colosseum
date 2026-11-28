@@ -1,18 +1,45 @@
 import Link from "next/link";
-import { callText, cardTimeText } from "@/format";
+import { callText, statusLine } from "@/format";
 import { picksCloseAt } from "@/lib/resolve";
-import { sideMultiplier } from "@/lib/ranks";
 import { Comment, Position, Prediction } from "@/lib/types";
 import { reactionLabel } from "@/lib/trashTalk";
 import { CommentIcon } from "./ui/Icons";
 import Avatar, { Face } from "./ui/Avatar";
 import AvatarStack from "./ui/AvatarStack";
-import SplitBar from "./ui/SplitBar";
+import { CallRing, SelfTag } from "./ui/SplitRing";
 
-// a face for whatever the call is about: the person, or the label ("the weather") as initials
+// a face for whatever the call is about: the person, or the label ("the weather") as an icon
 export function subjectFace(call: Prediction, faceFor: (uid: string) => Face): Face {
   if (call.subjectId) return faceFor(call.subjectId);
   return { uid: `label:${call.subjectLabel}`, name: call.subjectLabel ?? "?", photoURL: null };
+}
+
+// the faces on each side, with the "On yourself" tag by the person the call is about
+export function SideFaces({
+  positions,
+  faceFor,
+  size = 24,
+  ring = "var(--cream)",
+}: {
+  positions: Position[];
+  faceFor: (uid: string) => Face;
+  size?: number;
+  ring?: string; // the background color behind the faces
+}) {
+  const yes = positions.filter((p) => p.side === "yes");
+  const no = positions.filter((p) => p.side === "no");
+  return (
+    <div className="call-people">
+      <span className="call-people-side">
+        <AvatarStack faces={yes.map((p) => faceFor(p.uid))} size={size} max={5} ring={ring} />
+        {yes.some((p) => p.onSelf) && <SelfTag />}
+      </span>
+      <span className="call-people-side">
+        {no.some((p) => p.onSelf) && <SelfTag />}
+        <AvatarStack faces={no.map((p) => faceFor(p.uid))} size={size} max={4} ring={ring} />
+      </span>
+    </div>
+  );
 }
 
 // one call in a list on the home screen
@@ -23,6 +50,7 @@ export default function CallCard({
   faceFor,
   arenaName,
   note,
+  noteTone,
   now,
   latest,
   action,
@@ -33,14 +61,12 @@ export default function CallCard({
   faceFor: (uid: string) => Face;
   arenaName: string;
   note?: string; // an extra bold line, like "You picked NO"
+  noteTone?: "win" | "loss"; // a settled result, colored for how it went
   now: number;
   latest?: Comment | null; // the newest trash talk message on it
   action?: { label: string; href: string; quiet?: boolean }; // a button under the card ("Pick a side"), or a quiet link
 }) {
-  const when = cardTimeText(picksCloseAt(call), call.deadline, now);
-  const yes = positions.filter((p) => p.side === "yes");
-  const no = positions.filter((p) => p.side === "no");
-  const sum = (list: Position[]) => list.reduce((total, p) => total + p.stake, 0);
+  const noteLine = note && <p className={noteTone ? `call-mine ${noteTone}` : "call-mine"}>{note}</p>;
 
   return (
     <li className="call">
@@ -49,33 +75,20 @@ export default function CallCard({
           <Avatar face={subjectFace(call, faceFor)} size={40} />
           <div className="call-body">
             <p className={call.text ? "call-text" : "call-text removed"}>{callText(call.text)}</p>
-            <p className="call-meta">
+            {/* both one line, cut off with "..." rather than wrapping */}
+            <p className="call-meta one-line">
               {nameOf(call.creatorId)}
               {arenaName && <> · {arenaName}</>}
-              {call.status === "open" && <> · {when.charAt(0).toLowerCase() + when.slice(1)}</>}
             </p>
+            <p className="call-status one-line">{statusLine(call, picksCloseAt(call), now, nameOf(call.creatorId))}</p>
           </div>
         </div>
 
         {/* removed calls don't show who picked what */}
         {call.text && (
           <>
-            <SplitBar
-              yesCount={yes.length}
-              noCount={no.length}
-              yesTokens={sum(yes)}
-              noTokens={sum(no)}
-              yesMultiplier={sideMultiplier(positions, "yes")}
-              noMultiplier={sideMultiplier(positions, "no")}
-            />
-            <div className="call-people">
-              <AvatarStack faces={yes.map((p) => faceFor(p.uid))} size={24} max={5} ring="var(--cream)" />
-              {no.length > 0 && (
-                <span className="call-people-no">
-                  <AvatarStack faces={no.map((p) => faceFor(p.uid))} size={24} max={4} ring="var(--cream)" />
-                </span>
-              )}
-            </div>
+            <CallRing call={call} positions={positions} now={now} />
+            <SideFaces positions={positions} faceFor={faceFor} />
           </>
         )}
 
@@ -87,7 +100,7 @@ export default function CallCard({
           </p>
         )}
 
-        {note && (!action || action.quiet) && <p className="call-mine">{note}</p>}
+        {(!action || action.quiet) && noteLine}
       </Link>
 
       {/* outside the card's link, since a link can't go inside another link */}
@@ -96,9 +109,26 @@ export default function CallCard({
           <Link href={action.href} className={action.quiet ? "card-link" : "card-button"}>
             {action.label}
           </Link>
-          {note && !action.quiet && <p className="call-mine">{note}</p>}
+          {!action.quiet && noteLine}
         </div>
       )}
     </li>
+  );
+}
+
+// a list of names who picked a side ("You, Sam"), you first, with the "On yourself" tag by the
+// person the call is about
+export function PickNames({ picks, myUid, nameOf }: { picks: Position[]; myUid: string; nameOf: (uid: string) => string }) {
+  const sorted = [...picks].sort((a, b) => Number(b.uid === myUid) - Number(a.uid === myUid));
+  return (
+    <>
+      {sorted.map((p, i) => (
+        <span key={p.uid}>
+          {i > 0 && ", "}
+          {p.uid === myUid ? "You" : nameOf(p.uid).split(" ")[0]}
+          {p.onSelf && <> <SelfTag /></>}
+        </span>
+      ))}
+    </>
   );
 }

@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { collection, doc, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "@/firebase";
 import { useAuthUser, usePlayers } from "@/hooks";
-import { callInviteUrl, formatGlory, namesYouFirst, tokenProfit } from "@/format";
+import { callInviteUrl, formatGlory, tokenProfit } from "@/format";
 import { formatMultiplier, progressToNext, rankName } from "@/lib/ranks";
 import { canDispute } from "@/lib/disputes";
 import { Arena, Position, Prediction } from "@/lib/types";
@@ -16,6 +16,8 @@ import RankShield from "../../ui/RankShield";
 import RankBar from "../../ui/RankBar";
 import { faceOf } from "../../ui/Avatar";
 import { CloseIcon } from "../../ui/Icons";
+import Logo from "../../ui/Logo";
+import { PickNames } from "../../CallCard";
 
 // the screen after a call you were in gets settled: did you call it, what it did to your
 // glory and rank, and who was right. home sends you here once per settled call
@@ -79,8 +81,8 @@ export default function ResultPage() {
 
   const right = positions.filter((p) => p.side === call.outcome);
   const wrong = positions.filter((p) => p.side !== call.outcome);
-  // "You, Sam" with you first
-  const names = (list: Position[]) => namesYouFirst(list.map((p) => p.uid), authUser.uid, fullName);
+  // "You, Sam" with you first, and the "On yourself" tag by the person it's about
+  const names = (list: Position[]) => <PickNames picks={list} myUid={authUser.uid} nameOf={fullName} />;
 
   // one line about how it went
   const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
@@ -108,7 +110,7 @@ export default function ResultPage() {
   return (
     <main>
       <div className="title-bar result-top">
-        <span className="wordmark-small">Colosseum</span>
+        <Logo />
         <Link href="/" className="icon-link" aria-label="Close">
           <CloseIcon />
         </Link>
@@ -127,13 +129,21 @@ export default function ResultPage() {
 
       <div className="card result-card">
         <div className="result-card-top">
-          <div>
-            <span className="big-number glory result-glory">
-              {gloryChange >= 0 ? "+" : "−"}
-              {formatGlory(Math.abs(gloryChange))}
-            </span>
-            <span className="estimate-unit">Glory</span>
-          </div>
+          {/* a pick on yourself only moves tokens, so that's the big number. otherwise it's Glory */}
+          {mine.onSelf ? (
+            <div>
+              <span className={`big-number result-glory ${won ? "win" : "loss"}`}>{tokenProfit(profit).replace(/ tokens?$/, "")}</span>
+              <span className="estimate-unit">Tokens</span>
+            </div>
+          ) : (
+            <div>
+              <span className={`big-number result-glory ${won ? "win" : "loss"}`}>
+                {gloryChange >= 0 ? "+" : "−"}
+                {formatGlory(Math.abs(gloryChange))}
+              </span>
+              <span className="estimate-unit">Glory</span>
+            </div>
+          )}
           <div className="result-rank">
             <span className="estimate-unit">{rankLabel}</span>
             <RankShield tier={rank.after} size={44} onTheLine={rank.onTheLine} flip={rank.after > rank.before} />
@@ -153,7 +163,9 @@ export default function ResultPage() {
             {next.nextName && !rank.onTheLine && <> · {next.toGo} to {next.nextName}</>}
           </span>
           <span>
-            {mine.stake === 0 ? (
+            {mine.onSelf ? (
+              <strong>Tokens, not Glory</strong>
+            ) : mine.stake === 0 ? (
               <strong>No tokens on this one</strong>
             ) : won ? (
               <>
@@ -167,17 +179,17 @@ export default function ResultPage() {
       </div>
 
       <p className="result-line">{line}</p>
-      {call.status === "disputed" && <p className="result-line muted">This result is disputed. Everyone who picked a side is voting on it.</p>}
+      {call.status === "disputed" && <p className="result-line muted">This result is disputed. Everyone in the arena is voting on it.</p>}
 
       <div className="result-who">
         <AvatarStack faces={right.map((p) => faceOf(p.uid, players))} size={30} />
-        <strong>Called it</strong>
+        <strong className="win">Called it</strong>
         <span className="result-names">{names(right)}</span>
       </div>
       {wrong.length > 0 && (
         <div className="result-who">
           <AvatarStack faces={wrong.map((p) => faceOf(p.uid, players))} size={30} />
-          <strong>Got it wrong</strong>
+          <strong className="loss">Missed</strong>
           <span className="result-names">{names(wrong)}</span>
         </div>
       )}

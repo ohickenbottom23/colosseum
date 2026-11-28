@@ -9,6 +9,7 @@ import { useAuthUser } from "@/hooks";
 import { errorText } from "@/format";
 import SignInButton from "../../SignInButton";
 import InviteSteps from "../../InviteSteps";
+import Logo from "../../ui/Logo";
 
 type ArenaPreview = { arena: { name: string; memberCount: number } };
 
@@ -39,7 +40,7 @@ export default function JoinPage() {
   if (error) {
     return (
       <main className="invite">
-        <h1 className="wordmark">Colosseum</h1>
+        <Logo full />
         <p className="error">{error}</p>
         <Link href="/">Go home</Link>
       </main>
@@ -52,7 +53,7 @@ export default function JoinPage() {
 
   return (
     <main className="invite">
-      <h1 className="wordmark">Colosseum</h1>
+      <Logo full />
       <p className="arena-tag">Arena · {people}</p>
       <p className="invite-arena-name">{preview.arena.name}</p>
       <p className="invite-hook">Your friends are making calls about each other. Get in and pick a side.</p>

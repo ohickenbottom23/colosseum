@@ -6,12 +6,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "@/firebase";
 import { useAuthUser, useMyArenas, useMyPositions, usePlayer, usePlayers } from "@/hooks";
-import { DeadlinePreset, deadlineFromPreset, NewCall, validateNewCall } from "@/lib/calls";
+import { closeTimeFor, DeadlinePreset, deadlineFromPreset, NewCall, validateCloseTime, validateNewCall } from "@/lib/calls";
 import { DAILY_TOKENS, MAX_CALL_TEXT, MAX_LABEL } from "@/lib/constants";
 import { canTakeSide } from "@/lib/resolve";
 import { defaultArena } from "@/lib/arenas";
 import { Prediction, Side } from "@/lib/types";
-import { callInviteUrl, dayAndTime, errorText, fullDay } from "@/format";
+import { callInviteUrl, dateAndClock, dayAndClock, errorText } from "@/format";
 import NewArenaForm from "../NewArenaForm";
 import Avatar from "../ui/Avatar";
 import { CloseIcon, PlusIcon } from "../ui/Icons";
@@ -20,7 +20,15 @@ const PRESETS: { value: DeadlinePreset; label: string }[] = [
   { value: "tonight", label: "Tonight" },
   { value: "week", label: "This week" },
   { value: "month", label: "This month" },
-  { value: "custom", label: "Pick a date" },
+  { value: "custom", label: "Date" },
+];
+
+// when picks close. halfway is the default, so people can't wait until the answer is obvious
+type CloseOption = "halfway" | "before" | "custom";
+const CLOSE_OPTIONS: { value: CloseOption; label: string }[] = [
+  { value: "halfway", label: "Halfway" },
+  { value: "before", label: "Right before" },
+  { value: "custom", label: "Pick a time" },
 ];
 
 // reading ?arena= and ?about= needs a Suspense wrapper, or Next can't build this page ahead of time
@@ -44,6 +52,8 @@ function NewCallForm() {
   // "Call them out" on the leaderboard opens this with the arena and person filled in
   const [arenaId, setArenaId] = useState(params.get("arena") ?? "");
   const [subjectId, setSubjectId] = useState(params.get("about") ?? ""); // "" = nobody yet, "other" = a label
+  const [closeOption, setCloseOption] = useState<CloseOption>("halfway");
+  const [customClose, setCustomClose] = useState(""); // "2026-12-05T18:00" from the time picker
   const [makingArena, setMakingArena] = useState(false);
   const [text, setText] = useState("");
   const [label, setLabel] = useState("");
@@ -83,10 +93,11 @@ function NewCallForm() {
     if (subjectId !== "other") setSubjectId(""); // the person you picked might not be in the new arena
   }
 
-  // when picks would close if you posted right now: halfway to the deadline
+  // when it settles, and when picks would close if you posted right now
   const now = Date.now();
   const deadline = preset === "custom" && !customDate ? NaN : deadlineFromPreset(preset, new Date(now), customDate);
-  const closeAt = now + (deadline - now) / 2;
+  const closeChoice = closeOption === "custom" ? (customClose ? new Date(customClose).getTime() : NaN) : closeOption;
+  const closeAt = Number.isFinite(deadline) ? closeTimeFor(closeChoice, now, deadline) : NaN;
 
   const tokens = player?.tokens ?? 0;
   // "None" (0) is always there: you can back your own call with nothing, so being out of tokens
@@ -109,7 +120,8 @@ function NewCallForm() {
 
     const call: NewCall = {
       text,
-      subjectId: subjectId && subjectId !== "other" ? subjectId : null,
+      // never yourself, even if a link tried to fill you in
+      subjectId: subjectId && subjectId !== "other" && subjectId !== authUser.uid ? subjectId : null,
       subjectLabel: subjectId === "other" ? label : null,
       deadline: deadlineFromPreset(preset, new Date(), customDate),
     };
@@ -118,6 +130,15 @@ function NewCallForm() {
     const problem = validateNewCall(call, authUser.uid, Date.now());
     if (problem) {
       setError(problem);
+      return;
+    }
+    if (closeOption === "custom" && !customClose) {
+      setError("Pick when picks close");
+      return;
+    }
+    const closeProblem = validateCloseTime(closeTimeFor(closeChoice, Date.now(), call.deadline), Date.now(), call.deadline);
+    if (closeProblem) {
+      setError(closeProblem);
       return;
     }
 
@@ -148,7 +169,8 @@ function NewCallForm() {
         createdAt: Date.now(),
         resolvedAt: null,
       };
-      const sideProblem = canTakeSide(draft, player, amount, false, Date.now());
+      // the creator's own pick can be 0 tokens, same as the server allows
+      const sideProblem = canTakeSide(draft, player, amount, false, Date.now(), true);
       if (sideProblem) {
         setError(sideProblem);
         return;
@@ -158,7 +180,7 @@ function NewCallForm() {
     setPosting(true);
     let id: string;
     try {
-      const res = await httpsCallable<object, { id: string }>(functions, "createCall")({ ...call, arenaId: arena.id, side, stake: amount });
+      const res = await httpsCallable<object, { id: string }>(functions, "createCall")({ ...call, arenaId: arena.id, side, stake: amount, closes: closeChoice });
       id = res.data.id;
     } catch (err) {
       setError(errorText(err, "Something went wrong"));
@@ -218,10 +240,6 @@ function NewCallForm() {
             rows={3}
             placeholder={example}
           />
-          {/* the exact day, so it's easy to spot when it doesn't match what you wrote */}
-          <span className="settle-date">
-            {Number.isFinite(deadline) ? `Settles ${fullDay(deadline)}` : "Pick a date to see when it settles"}
-          </span>
         </label>
 
         <div className="field">
@@ -279,7 +297,7 @@ function NewCallForm() {
 
         <div className="field">
           <span>When does it settle?</span>
-          <div className="chips">
+          <div className="chips one-row">
             {PRESETS.map((p) => (
               <button
                 key={p.value}
@@ -294,6 +312,33 @@ function NewCallForm() {
           {preset === "custom" && (
             <input type="date" value={customDate} min={today} onChange={(e) => setCustomDate(e.target.value)} />
           )}
+          {/* the exact time, so it's easy to spot when it doesn't match what you wrote */}
+          <span className="settle-date one-line">
+            {Number.isFinite(deadline) ? `Settles ${dateAndClock(deadline)}` : "Pick a date to see when it settles"}
+          </span>
+        </div>
+
+        <div className="field">
+          <span>When do picks close?</span>
+          <div className="chips one-row">
+            {CLOSE_OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                className={closeOption === o.value ? "chip on" : "chip"}
+                onClick={() => setCloseOption(o.value)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          {closeOption === "custom" && (
+            <input type="datetime-local" value={customClose} onChange={(e) => setCustomClose(e.target.value)} aria-label="Picks close at" />
+          )}
+          <span className="settle-date one-line">
+            {Number.isFinite(closeAt) ? `Picks close ${dayAndClock(closeAt, now)}` : "Pick a time to see when picks close"}
+          </span>
+          {Number.isFinite(closeAt) && closeAt > deadline && <span className="error">Picks can&apos;t close after the call settles</span>}
         </div>
 
         <div className="field">
@@ -334,10 +379,13 @@ function NewCallForm() {
           )}
         </div>
 
-        <label className="check">
-          <input type="checkbox" checked={shareAfter} onChange={(e) => setShareAfter(e.target.checked)} />
+        {/* a cream and gold switch instead of the phone's blue checkbox */}
+        <button type="button" role="switch" aria-checked={shareAfter} className="toggle-row" onClick={() => setShareAfter(!shareAfter)}>
+          <span className={shareAfter ? "toggle on" : "toggle"}>
+            <span className="toggle-knob" />
+          </span>
           <span>Send it to the group chat after I post</span>
-        </label>
+        </button>
 
         {player?.tokens === 0 && (
           <p className="muted">You&apos;re out of tokens, so you&apos;ll back this one with none. You get {DAILY_TOKENS} more tomorrow.</p>
@@ -348,10 +396,7 @@ function NewCallForm() {
         <button type="submit" className="main" disabled={posting || arenas.length === 0}>
           {posting ? "Posting..." : "Post call"}
         </button>
-        <p className="muted small">
-          {Number.isFinite(closeAt) ? `Picks close halfway, ${dayAndTime(closeAt, now)}` : "Picks close halfway to the deadline"}.
-          If nobody else picks a side, it won&apos;t count and you get your tokens back.
-        </p>
+        <p className="muted small">If nobody else picks a side, it won&apos;t count. No tokens won or lost.</p>
       </form>
     </main>
   );
