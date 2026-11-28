@@ -84,6 +84,16 @@ Ranks (logic in `src/lib/ranks.ts`, tiers in `RANKS` in `src/lib/constants.ts`)
 - Voided calls never move rank
 - `rankTier` and `onTheLine` live on the user and only the settle Cloud Function changes them. Each settled position gets a `rankResult` (before, after, onTheLine, gloryAfter) for the result screen.
 
+Screens and navigation
+- Bottom nav: Home · Record · + · Arenas · Chat. The + is the raised gold button in the middle, and the active tab gets a small gold bar under it. Chat is a placeholder for now. `/leaderboard` redirects to `/arenas`.
+- Home, Record, and Arenas share a header (`AppHeader`): the logo, the tokens pill, and the bell.
+- Home is what's going on right now, in this order, with empty sections hidden: the rank strip (opens Record), Settle it (your calls past their deadline, "It happened" / "It didn't" with the confirm step on the card), Called out, Open calls (with "Pick a side"), Vote, and Waiting on results (compact rows of open calls you picked; tapping one opens a bottom sheet). Finished results live on Record, not Home.
+- Record (`/record`, someone else's at `/record/{uid}`): rank, Glory over time (a chart with a dashed line at the next rank), wins–losses with % right, best win, streak, and the settled list. Picks on yourself never count in the stats. Tapping any avatar or name in the app opens that person's Record.
+  - You see someone's picks only in arenas you share with them, enforced by the rules on positions (`arenaId` has to be one of your arenas). With no arena in common you only see their public profile: rank, Glory, stats, and the Glory chart.
+  - `profiles/{uid}` (public profile) and `profiles/{uid}/glory` (a snapshot whenever Glory changes) are written only by Cloud Functions. Best win and streak live on the player record too.
+- Arenas: the arena switcher, members and call count, a Settings sheet (rename and remove people for whoever made it, leave, new arena), the podium and standings, and the arena's history (every call, with your Glory change, "Sat out", or "Refunded", and nothing for picks on yourself).
+- The bell: `users/{uid}/notifications`, written only by Cloud Functions, for daily tokens, a call you were in settling (or a vote changing it), rank up or down, and the on-the-line warning. Nothing else goes in it. `announcements` are written by hand in the console and everyone signed in can read them. Players can only mark their own notifications read and save when they last read announcements (`users/{uid}/bell/state`).
+
 Result moment
 - The first time someone opens the app after a call they were in settles, home sends them to the full result screen (`/result/{id}`): Called it or Not this time, Glory change, rank bar moving up or down, who was right and who missed, Share to the group chat.
 - The settled call page shows a smaller version of the same (`ResultSummary`), and Recent results cards have a "View result" link back to the full screen.
@@ -131,7 +141,7 @@ Colors (CSS variables in `src/app/globals.css`, use the variables, not raw hex)
 - Garnet #73000A page background, deep garnet #5A0008 for panels and the nav, panel border #8A2A2F
 - Cream #F7F0E3 for cards, ink #2A0A0C for card text, muted #6B4E4A for quiet card text
 - Quiet text on the garnet background is #E6CFC9. Never the dark gray there, it disappears.
-- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the share toggle when on, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
+- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the share toggle when on, the active tab's bar, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
 - Wins and losses look different. On cream cards, wins are green #2E7D32 and losses garnet #73000A. On garnet, wins are gold and losses #E6CFC9. Keep the + and − signs and the words "Called it" / "Missed".
 - Disabled buttons are an outline, never a faded fill.
 - The "?" avatar for calls about a thing is a warm #8C6A2E circle.

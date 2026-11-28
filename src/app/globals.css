@@ -815,7 +815,7 @@ a.rank-strip {
 
 /* ---------- phase 4 screens ---------- */
 
-/* bottom nav: Home, the gold +, Leaderboard */
+/* bottom nav: Home, Record, the gold +, Arenas, Chat */
 .tabbar {
   align-items: center;
   gap: 0;
@@ -845,8 +845,8 @@ a.rank-strip {
   box-shadow: 0 0 0 5px var(--garnet-deep), 0 6px 14px rgba(0, 0, 0, 0.35);
 }
 
-/* home header: logo, tokens, you */
-.home-header {
+/* the header on Home, Record, and Arenas: logo, tokens, the bell */
+.app-header {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -862,34 +862,6 @@ a.rank-strip {
   border: 1px solid var(--panel-border);
   font-size: 13px;
   font-weight: 800;
-}
-
-.me-menu {
-  position: relative;
-}
-
-button.me-button {
-  width: auto;
-  padding: 0;
-  background: none;
-  border-radius: 50%;
-}
-
-.menu {
-  position: absolute;
-  right: 0;
-  top: 44px;
-  z-index: 10;
-  width: 200px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.menu-name {
-  margin: 0;
-  font-weight: 700;
 }
 
 /* call cards on home */
@@ -2344,4 +2316,664 @@ button.toggle-row {
   .toggle-knob {
     transition: none;
   }
+}
+
+/* ---------- tabs, header, bell ---------- */
+.tabbar .tab {
+  position: relative;
+  max-width: none;
+  padding: 6px 2px 8px;
+}
+
+/* the tab you're on: cream, with a small gold bar under it */
+.tab.on::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 18px;
+  height: 3px;
+  margin-left: -9px;
+  border-radius: 2px;
+  background: var(--gold);
+}
+
+.tabbar .make-call {
+  margin: -30px 10px 0;
+}
+
+button.icon-button {
+  position: relative;
+  flex: none;
+  width: auto;
+  padding: 6px;
+  background: none;
+  color: var(--cream);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bell-count {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--cream);
+  color: var(--garnet);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+}
+
+.bell-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+button.bell-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 2px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--panel-border);
+  background: none;
+  color: var(--cream-muted);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+button.bell-row.unread {
+  color: var(--cream);
+  font-weight: 800;
+}
+
+.bell-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+}
+
+.bell-row.unread .bell-dot {
+  background: var(--cream);
+}
+
+.bell-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.bell-time {
+  flex: none;
+  font-size: 12px;
+  color: var(--cream-muted);
+}
+
+button.mark-read {
+  display: block;
+  margin-left: auto;
+}
+
+/* a page title under the header (Record) */
+.app-header + .title-bar {
+  margin-top: 0;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.app-header + .title-bar h1 {
+  flex: 1;
+  margin: 0;
+}
+
+/* ---------- bottom sheet: slides up over everything ---------- */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(20, 0, 2, 0.55);
+}
+
+.sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 85dvh;
+  overflow-y: auto;
+  padding: 14px 16px calc(24px + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  background: var(--garnet-deep);
+  border-top: 1px solid var(--panel-border);
+  animation: sheet-up 250ms ease-out;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.sheet-head h2 {
+  margin: 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Home ---------- */
+.settle-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+button.card-choice {
+  flex: 1;
+  padding: 12px;
+  font-weight: 800;
+  color: var(--on-side);
+}
+
+button.card-choice.yes {
+  background: var(--yes);
+}
+
+button.card-choice.no {
+  background: var(--no);
+}
+
+.settle-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settle-inline button.card-button {
+  width: auto;
+  padding: 12px 20px;
+  border-radius: 10px;
+  background: var(--garnet);
+  color: var(--cream);
+  font-weight: 800;
+}
+
+.call .link-button {
+  color: var(--muted);
+}
+
+/* Waiting on results: one compact row per call */
+.waiting-list {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+button.waiting-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--ink);
+  text-align: left;
+}
+
+.waiting-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.waiting-time {
+  flex: none;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.waiting-row svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.waiting-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.waiting-mine {
+  margin: 0;
+  font-weight: 700;
+}
+
+.estimate-grid.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+/* ---------- Record ---------- */
+.record-you {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  margin-bottom: 20px;
+}
+
+.record-face {
+  position: relative;
+  flex: none;
+}
+
+.record-shield {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+}
+
+.record-who {
+  flex: 1;
+  min-width: 0;
+}
+
+.record-who p {
+  margin: 0;
+}
+
+.record-name {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.record-rank {
+  margin: 2px 0 !important;
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 22px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.record-chart {
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.glory-chart {
+  position: relative;
+  height: 130px;
+}
+
+.glory-chart svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.glory-line {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.glory-next {
+  stroke: var(--cream-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 5;
+  vector-effect: non-scaling-stroke;
+}
+
+.glory-next-label {
+  position: absolute;
+  right: 0;
+  transform: translateY(-120%);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cream-muted);
+}
+
+.stat-boxes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.stat-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 6px;
+  border-radius: 12px;
+  background: var(--garnet-deep);
+  border: 1px solid var(--panel-border);
+  text-align: center;
+}
+
+.stat-box .big-number {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.stat-box .stat-label {
+  font-size: 10px;
+}
+
+.record-private {
+  text-align: center;
+}
+
+.record-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.record-list-head h2 {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.arena-pill.small select {
+  padding: 5px 28px 5px 12px;
+  font-size: 13px;
+}
+
+.record-chips {
+  margin: 10px 0 12px;
+}
+
+.record-list {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+a.record-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.record-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(107, 78, 74, 0.15);
+  color: var(--muted);
+}
+
+.record-icon.win {
+  background: var(--win-on-cream);
+  color: var(--cream);
+}
+
+.record-icon.loss {
+  background: var(--garnet);
+  color: var(--cream);
+}
+
+.record-icon.open {
+  display: none;
+}
+
+.record-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.record-title {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.record-detail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.record-detail .self-tag {
+  flex: none;
+}
+
+.record-numbers {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.record-glory,
+.history-result {
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.record-glory.win,
+.history-result.win {
+  color: var(--win-on-cream);
+}
+
+.record-glory.loss,
+.history-result.loss {
+  color: var(--garnet);
+}
+
+.record-glory.zero,
+.history-result.zero {
+  color: var(--muted);
+}
+
+.record-tokens,
+.record-status {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.history-result.muted-on-cream {
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.account-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-sheet p {
+  margin: 0;
+}
+
+/* ---------- Arenas ---------- */
+.arena-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.arena-top-icon {
+  flex: none;
+  height: 34px;
+}
+
+.arena-top-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.arena-top-main p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
+/* the arena's name is the switcher: tap it to pick another arena */
+.arena-switch select {
+  width: 100%;
+  padding: 0 24px 0 0;
+  border: none;
+  background: transparent;
+  color: var(--cream);
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 26px;
+  line-height: 1.1;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--cream) 50%), linear-gradient(135deg, var(--cream) 50%, transparent 50%);
+  background-position: calc(100% - 10px) 55%, calc(100% - 4px) 55%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+
+.arena-switch option {
+  color: var(--ink);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 16px;
+}
+
+button.settings-button {
+  flex: none;
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 2px solid var(--cream-muted);
+  background: transparent;
+  color: var(--cream);
+  font-size: 14px;
+}
+
+.arena-history {
+  margin-top: 28px;
+}
+
+.arena-history .chips {
+  margin-bottom: 12px;
+}
+
+.arena-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.rename-row {
+  display: flex;
+  gap: 8px;
+}
+
+.rename-row button {
+  width: auto;
+  flex: none;
+}
+
+/* faces and names that open someone's Record */
+.person-link {
+  cursor: pointer;
+}
+
+/* the Chat placeholder */
+.placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: 80px;
+  text-align: center;
+}
+
+.placeholder h1 {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    animation: none;
+  }
+}
+
+/* the sheet is the panel color, so chips on it get the page color to stand out */
+.sheet button.chip.talk {
+  background: var(--garnet);
+}
+
+.sheet button.chip.talk:disabled {
+  background: transparent;
+}
+
+/* "Jake hasn't played yet · Call them out" fits on one line */
+.not-played {
+  gap: 10px;
+  padding: 12px;
+}
+
+.not-played p {
+  min-width: 0;
+  font-size: 13px;
+}
+
+.not-played .call-out-link {
+  flex: none;
+  font-size: 13px;
 }

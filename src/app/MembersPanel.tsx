@@ -15,13 +15,16 @@ export default function MembersPanel({
   players,
   myUid,
   onLeft,
+  alwaysOpen = false,
 }: {
   arena: Arena;
   players: User[];
   myUid: string;
   onLeft: () => void;
+  alwaysOpen?: boolean; // inside the arena's Settings sheet there's no show/hide
 }) {
-  const [open, setOpen] = useState(false);
+  const [shown, setOpen] = useState(false);
+  const open = alwaysOpen || shown;
   const [confirming, setConfirming] = useState<string | null>(null); // a uid to remove, or "leave"
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -56,16 +59,18 @@ export default function MembersPanel({
     <div className="panel members">
       <div className="members-head">
         <h2>Members · {arena.memberIds.length}</h2>
-        <button type="button" className="link-button" onClick={() => setOpen(false)}>
-          Done
-        </button>
+        {!alwaysOpen && (
+          <button type="button" className="link-button" onClick={() => setOpen(false)}>
+            Done
+          </button>
+        )}
       </div>
 
       <ul>
         {members.map((u) => (
           <li key={u.uid}>
             <div className="member-row">
-              <Avatar face={{ uid: u.uid, name: u.displayName, photoURL: u.photoURL }} size={32} />
+              <Avatar face={{ uid: u.uid, name: u.displayName, photoURL: u.photoURL }} size={32} link />
               <span className="member-name">
                 {u.uid === myUid ? "You" : u.displayName}
                 {u.uid === arena.ownerId && <span className="owner-tag">Owner</span>}

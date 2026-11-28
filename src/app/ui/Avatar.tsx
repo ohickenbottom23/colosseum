@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { TopicIcon } from "./Icons";
+import PersonLink from "./PersonLink";
 
 // colors for faces with no photo. none of them are gold, YES blue, or NO orange
 const FACE_COLORS = ["#5b4a8b", "#3f6b3a", "#3e5170", "#2f5e63", "#8a5a3c", "#7a3b45", "#4f5a2e", "#6a3f6b"];
@@ -30,8 +31,9 @@ export function faceOf(uid: string, players: { uid: string; displayName: string;
   return { uid, name: p?.displayName ?? "?", photoURL: p?.photoURL ?? null };
 }
 
-// someone's Google photo, or their initials on a colored circle if there isn't one (or it won't load)
-export default function Avatar({ face, size = 36 }: { face: Face; size?: number }) {
+// someone's Google photo, or their initials on a colored circle if there isn't one (or it won't load).
+// link = tapping it opens their Record
+export default function Avatar({ face, size = 36, link = false }: { face: Face; size?: number; link?: boolean }) {
   const [broken, setBroken] = useState(false);
 
   // a call about a thing, not a person ("the weather"): an icon instead of initials
@@ -45,7 +47,7 @@ export default function Avatar({ face, size = 36 }: { face: Face; size?: number 
 
   const showPhoto = face.photoURL && !broken;
 
-  return (
+  const circle = (
     <span
       className="avatar"
       style={{ width: size, height: size, fontSize: Math.round(size * 0.36), background: colorFor(face.uid) }}
@@ -62,4 +64,5 @@ export default function Avatar({ face, size = 36 }: { face: Face; size?: number 
       )}
     </span>
   );
+  return link ? <PersonLink uid={face.uid}>{circle}</PersonLink> : circle;
 }

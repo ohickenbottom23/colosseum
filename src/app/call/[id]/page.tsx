@@ -24,6 +24,7 @@ import { canDelete, canResolve, canTakeSide, picksCloseAt, previewIfRight } from
 import { DAILY_TOKENS, RESOLVE_WINDOW_MS } from "@/lib/constants";
 import { formatMultiplier, rankOutlook, sideMultiplier, tierForGlory } from "@/lib/ranks";
 import { Arena, Position, Prediction, PublicPreview, Side } from "@/lib/types";
+import PersonLink from "../../ui/PersonLink";
 
 
 export default function CallPage() {
@@ -241,11 +242,13 @@ export default function CallPage() {
 
       {/* who it's about, who made it, and where */}
       <div className="call-who">
-        <Avatar face={subjectFace(call, (u) => faceOf(u, players))} size={48} />
+        <Avatar face={subjectFace(call, (u) => faceOf(u, players))} size={48} link />
         <div>
-          <p className="call-who-about">About {about}</p>
+          <p className="call-who-about">
+            About {call.subjectId ? <PersonLink uid={call.subjectId}>{about}</PersonLink> : about}
+          </p>
           <p className="call-who-by">
-            {nameOf(call.creatorId)} made this call{arena && <> in {arena.name}</>}
+            <PersonLink uid={call.creatorId}>{nameOf(call.creatorId)}</PersonLink> made this call{arena && <> in {arena.name}</>}
           </p>
         </div>
       </div>
@@ -309,7 +312,7 @@ export default function CallPage() {
       {/* who's on each side and how much is on it */}
       <div className="panel sides">
         <CallRing call={call} positions={positions} now={now} big />
-        <SideFaces positions={positions} faceFor={(u) => faceOf(u, players)} size={30} ring="var(--garnet-deep)" />
+        <SideFaces positions={positions} faceFor={(u) => faceOf(u, players)} size={30} ring="var(--garnet-deep)" link />
       </div>
 
       {/* the creator settles it after the deadline */}

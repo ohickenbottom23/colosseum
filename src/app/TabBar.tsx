@@ -2,26 +2,37 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { HomeIcon, PlusIcon, TrophyIcon } from "./ui/Icons";
+import { ArenaIcon, ChatIcon, HomeIcon, PlusIcon, RecordIcon } from "./ui/Icons";
 
-// the bar along the bottom of the main pages: Home, a gold + to make a call, and Leaderboard.
-// the + is the main button on these screens, so it's the gold one
+const TABS = [
+  { href: "/", label: "Home", icon: <HomeIcon /> },
+  { href: "/record", label: "Record", icon: <RecordIcon /> },
+  { href: "/arenas", label: "Arenas", icon: <ArenaIcon /> },
+  { href: "/chat", label: "Chat", icon: <ChatIcon /> },
+];
+
+// the bar along the bottom: Home, Record, the raised gold + (make a call), Arenas, Chat.
+// the tab you're on gets a small gold bar under it
 export default function TabBar() {
   const path = usePathname();
+  const isOn = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
+
+  const tab = (t: (typeof TABS)[number]) => (
+    <Link key={t.href} href={t.href} className={isOn(t.href) ? "tab on" : "tab"}>
+      {t.icon}
+      <span>{t.label}</span>
+    </Link>
+  );
 
   return (
     <nav className="tabbar">
-      <Link href="/" className={path === "/" ? "tab on" : "tab"}>
-        <HomeIcon />
-        <span>Home</span>
-      </Link>
+      {tab(TABS[0])}
+      {tab(TABS[1])}
       <Link href="/new" className="make-call" aria-label="Make a call">
         <PlusIcon />
       </Link>
-      <Link href="/leaderboard" className={path === "/leaderboard" ? "tab on" : "tab"}>
-        <TrophyIcon />
-        <span>Leaderboard</span>
-      </Link>
+      {tab(TABS[2])}
+      {tab(TABS[3])}
     </nav>
   );
 }

@@ -32,6 +32,7 @@ import { REACTIONS, validateComment, isReactionType, canQuickReact, talkLines, l
 import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAfterFlip, redoResult } from "./disputes";
 import { playerAfter } from "./resolve";
 import { buildPreview } from "./previews";
+import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText, tokensText } from "./record";
 import { resultLine, shortTime, statusLine } from "../format";
 import { tierForGlory, rankName, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
@@ -1054,5 +1055,61 @@ describe("info line wording (the same words everywhere)", () => {
     expect(resultLine(won, false)).toBe("Called it. +12 Glory, +20 tokens");
     expect(resultLine({ stake: 10, result: { tokenChange: 0, gloryChange: -5, won: false } }, false)).toBe("Missed. −5 Glory, −10 tokens");
     expect(resultLine({ ...won, onSelf: true, result: { ...won.result, gloryChange: 0 } }, false)).toBe("Called it on yourself. +20 tokens");
+  });
+});
+
+describe("record stats: best win and streak", () => {
+  const start = { bestWin: 0, streak: 0 };
+  const win = (tokenChange: number) => ({ won: true, tokenChange });
+  const loss = { won: false, tokenChange: 0 };
+
+  it("a win adds to the streak and can set a new best win (tokens come out ahead)", () => {
+    expect(statsAfter(start, win(45), 20)).toEqual({ bestWin: 25, streak: 1 });
+    expect(statsAfter({ bestWin: 25, streak: 1 }, win(30), 20)).toEqual({ bestWin: 25, streak: 2 });
+  });
+
+  it("a miss resets the streak but never the best win", () => {
+    expect(statsAfter({ bestWin: 25, streak: 4 }, loss, 10)).toEqual({ bestWin: 25, streak: 0 });
+  });
+
+  it("picks on yourself don't count", () => {
+    expect(statsAfter({ bestWin: 5, streak: 2 }, { ...win(100), onSelf: true }, 10)).toEqual({ bestWin: 5, streak: 2 });
+    expect(statsAfter({ bestWin: 5, streak: 2 }, { ...loss, onSelf: true }, 10)).toEqual({ bestWin: 5, streak: 2 });
+  });
+
+  it("works it out from a whole history, oldest first", () => {
+    const history = [
+      { won: true, tokenChange: 60, stake: 20 },
+      { won: false, tokenChange: 0, stake: 10 },
+      { won: true, tokenChange: 15, stake: 10, onSelf: true },
+      { won: true, tokenChange: 12, stake: 10 },
+      { won: true, tokenChange: 30, stake: 20 },
+    ];
+    expect(statsFromHistory(history)).toEqual({ bestWin: 40, streak: 2 });
+  });
+
+  it("a dispute flip ends the streak or adds to it, and best win only goes up", () => {
+    expect(statsAfterFlip({ bestWin: 10, streak: 3 }, { won: true }, loss, 10)).toEqual({ bestWin: 10, streak: 0 });
+    expect(statsAfterFlip({ bestWin: 10, streak: 0 }, { won: false }, win(50), 10)).toEqual({ bestWin: 40, streak: 1 });
+    expect(statsAfterFlip({ bestWin: 10, streak: 3 }, { won: true }, { ...loss, onSelf: true }, 10)).toEqual({ bestWin: 10, streak: 3 });
+  });
+});
+
+describe("what the bell says", () => {
+  it("only the important stuff, in plain words", () => {
+    expect(tokensText(50)).toBe("+50 tokens for today");
+    expect(settledText("Jake skips class", { won: true, tokenChange: 30 }, 10, 12)).toBe("Called it: Jake skips class · +12 Glory, +20 tokens");
+    expect(settledText("Jake skips class", { won: false, tokenChange: 0 }, 10, -5)).toBe("Missed: Jake skips class · −5 Glory, −10 tokens");
+    expect(settledText("Riley naps", { won: true, tokenChange: 50, onSelf: true }, 15, 0)).toBe("Called it on yourself: Riley naps · +35 tokens");
+    expect(rankUpText(3)).toBe("You ranked up to Centurion");
+    expect(onTheLineText(2)).toBe("You're on the line in Gladiator. One more miss drops you.");
+  });
+});
+
+describe("results keep the side's multiplier", () => {
+  it("so a record can show 1.8x on wins and misses", () => {
+    const payouts = settle([pos("a", "yes", 20), pos("b", "no", 25)], "no");
+    expect(payouts.find((p) => p.uid === "a")!.multiplier).toBeCloseTo(45 / 20);
+    expect(payouts.find((p) => p.uid === "b")!.multiplier).toBeCloseTo(45 / 25);
   });
 });

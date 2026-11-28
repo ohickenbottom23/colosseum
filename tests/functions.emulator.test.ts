@@ -728,3 +728,93 @@ describe("when picks close", { timeout: 60000 }, () => {
     });
   });
 });
+
+// every document in a collection, as plain field values
+async function listDocs(path: string): Promise<Record<string, unknown>[]> {
+  const res = await (await fetch(`${FIRESTORE}/${path}?pageSize=300`, { headers: ADMIN })).json();
+  const plain = (v: Record<string, unknown>): unknown => {
+    if ("integerValue" in v) return Number(v.integerValue);
+    if ("doubleValue" in v) return Number(v.doubleValue);
+    if ("nullValue" in v) return null;
+    return Object.values(v)[0];
+  };
+  return (res.documents ?? []).map((d: { fields: Record<string, Record<string, unknown>> }) =>
+    Object.fromEntries(Object.entries(d.fields).map(([k, v]) => [k, plain(v)]))
+  );
+}
+
+describe("records, profiles and the bell", { timeout: 60000 }, () => {
+  it("a new player gets a public profile and the first point on their Glory chart", async () => {
+    const nora = await newPlayer("Nora");
+    const profile = (await readDoc(`profiles/${nora.uid}`)).fields;
+    expect(Number(profile.glory.integerValue ?? profile.glory.doubleValue)).toBe(100);
+    expect(profile.name.stringValue).toBe("Nora"); // first name only
+    expect(profile.tokens).toBeUndefined(); // tokens stay private
+    expect((await listDocs(`profiles/${nora.uid}/glory`)).map((g) => g.glory)).toEqual([100]);
+  });
+
+  it("settling saves Glory points, stats, the profile, and a bell row for everyone in it", async () => {
+    const ctx = await setUp();
+    const callId = await playOne(ctx, 20, "no"); // maya YES 10, jake NO 20, settled NO: jake called it
+
+    const jake = await listDocs(`users/${ctx.jake.uid}/notifications`);
+    const settled = jake.find((n) => n.type === "settled")!;
+    expect(settled.text).toMatch(/^Called it: Rank test · \+[\d.]+ Glory, \+10 tokens$/);
+    expect(settled.callId).toBe(callId);
+    expect(settled.read).toBe(false);
+    const maya = await listDocs(`users/${ctx.maya.uid}/notifications`);
+    expect(maya.find((n) => n.type === "settled")!.text).toMatch(/^Missed: Rank test/);
+
+    // jake's Glory went up, so his chart has a second point, and his profile and stats moved
+    expect((await listDocs(`profiles/${ctx.jake.uid}/glory`)).length).toBe(2);
+    const profile = (await readDoc(`profiles/${ctx.jake.uid}`)).fields;
+    expect(Number(profile.wins.integerValue)).toBe(1);
+    expect(Number(profile.streak.integerValue)).toBe(1);
+    expect(Number(profile.bestWin.integerValue)).toBe(10);
+  });
+
+  it("a rank up goes in the bell", async () => {
+    const ctx = await setUp();
+    await setRank(ctx.jake.uid, 145, 1, false); // 5 short of Gladiator
+    await playOne(ctx, 50, "no");
+    const jake = await listDocs(`users/${ctx.jake.uid}/notifications`);
+    expect(jake.find((n) => n.type === "rank_up")?.text).toBe("You ranked up to Gladiator");
+  });
+
+  it("a pick on yourself doesn't touch the streak or best win", async () => {
+    const { arenaId, maya, jake } = await setUp();
+    const made = await callFunction("createCall", maya.token, { arenaId, text: "Jake naps", subjectId: jake.uid, deadline: Date.now() + DAY, side: "yes", stake: 10 });
+    const callId = made.result.id as string;
+    await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 20 });
+    await setDeadline(callId, Date.now() - 60 * 1000);
+    await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
+    const profile = (await readDoc(`profiles/${jake.uid}`)).fields;
+    expect(Number(profile.streak.integerValue)).toBe(0);
+    expect(Number(profile.bestWin.integerValue)).toBe(0);
+    expect((await listDocs(`users/${jake.uid}/notifications`)).find((n) => n.type === "settled")!.text).toMatch(/on yourself/);
+  });
+
+  it("the daily tokens go in the bell", async () => {
+    const nora = await newPlayer("Nora");
+    await fetch(`${FIRESTORE}/users/${nora.uid}?updateMask.fieldPaths=lastGrantDate`, {
+      method: "PATCH",
+      headers: ADMIN,
+      body: JSON.stringify({ fields: { lastGrantDate: { stringValue: "2000-01-01" } } }),
+    });
+    await callFunction("ensureUser", nora.token, { timeZone: "America/Chicago" });
+    expect((await listDocs(`users/${nora.uid}/notifications`)).map((n) => n.text)).toContain("+50 tokens for today");
+  });
+});
+
+describe("renaming an arena", { timeout: 60000 }, () => {
+  it("only the person who made it can, and open calls' previews get the new name", async () => {
+    const { arenaId, maya, jake, callId } = await setUp();
+    expect(await callFunction("renameArena", jake.token, { arenaId, name: "Jake's Floor" })).toEqual({
+      error: "Only the person who made the arena can rename it",
+    });
+    expect(await callFunction("renameArena", maya.token, { arenaId, name: "  " })).toEqual({ error: "Give your arena a name" });
+    expect(await callFunction("renameArena", maya.token, { arenaId, name: "Fourth Floor" })).toEqual({ result: { ok: true } });
+    expect((await readDoc(`arenas/${arenaId}`)).fields.name.stringValue).toBe("Fourth Floor");
+    expect((await readDoc(`previews/${callId}`)).fields.arenaName.stringValue).toBe("Fourth Floor");
+  });
+});

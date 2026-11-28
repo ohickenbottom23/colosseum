@@ -418,6 +418,82 @@ describe("public previews of shared calls", () => {
   });
 });
 
+describe("someone else's Record", () => {
+  // maya and jake share "third". sam is only in "roommates". sam has a public profile
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "profiles/sam"), { uid: "sam", name: "Sam", glory: 140, rankTier: 1, wins: 3, calls: 5 });
+      await setDoc(doc(db, "profiles/sam/glory/g1"), { at: 1, glory: 140 });
+    });
+  });
+
+  it("you can see someone's picks in the arenas you share with them", async () => {
+    const jakesPicks = query(collectionGroup(as("maya"), "positions"), where("uid", "==", "jake"), where("arenaId", "in", ["third"]));
+    await assertSucceeds(getDocs(jakesPicks));
+  });
+
+  it("you can't see their picks in arenas you don't share", async () => {
+    // asking for everything of sam's, or for sam's arena by name, both get turned down
+    await assertFails(getDocs(query(collectionGroup(as("maya"), "positions"), where("uid", "==", "sam"))));
+    await assertFails(getDocs(query(collectionGroup(as("maya"), "positions"), where("uid", "==", "sam"), where("arenaId", "in", ["roommates"]))));
+    await assertFails(getDoc(doc(as("maya"), "predictions/p2/positions/sam")));
+  });
+
+  it("you can always see all of your own", async () => {
+    await assertSucceeds(getDocs(query(collectionGroup(as("sam"), "positions"), where("uid", "==", "sam"))));
+  });
+
+  it("anyone signed in sees a player's profile and Glory chart, even with no arena in common", async () => {
+    await assertSucceeds(getDoc(doc(as("maya"), "profiles/sam")));
+    await assertSucceeds(getDocs(collection(as("maya"), "profiles/sam/glory")));
+    await assertFails(getDoc(doc(signedOut(), "profiles/sam")));
+    // but not their full player record
+    await assertFails(getDoc(doc(as("maya"), "users/sam")));
+  });
+
+  it("nobody can write a profile or Glory chart from the app", async () => {
+    await assertFails(setDoc(doc(as("sam"), "profiles/sam"), { uid: "sam", glory: 9999 }));
+    await assertFails(setDoc(doc(as("sam"), "profiles/sam/glory/g2"), { at: 2, glory: 9999 }));
+  });
+});
+
+describe("the bell", () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "users/maya/notifications/n1"), { type: "settled", text: "Called it", callId: "p1", at: 1, read: false });
+      await setDoc(doc(db, "announcements/a1"), { text: "Welcome to Colosseum", at: 1 });
+    });
+  });
+
+  it("you can read your own bell and mark things read, nothing else", async () => {
+    await assertSucceeds(getDocs(collection(as("maya"), "users/maya/notifications")));
+    await assertSucceeds(updateDoc(doc(as("maya"), "users/maya/notifications/n1"), { read: true }));
+    await assertFails(updateDoc(doc(as("maya"), "users/maya/notifications/n1"), { text: "You won everything" }));
+    await assertFails(setDoc(doc(as("maya"), "users/maya/notifications/n2"), { type: "tokens", text: "+999 tokens", callId: null, at: 2, read: false }));
+    await assertFails(deleteDoc(doc(as("maya"), "users/maya/notifications/n1")));
+  });
+
+  it("nobody can read or touch someone else's bell", async () => {
+    await assertFails(getDocs(collection(as("jake"), "users/maya/notifications")));
+    await assertFails(updateDoc(doc(as("jake"), "users/maya/notifications/n1"), { read: true }));
+    await assertFails(setDoc(doc(as("jake"), "users/maya/bell/state"), { announcementsReadAt: 5 }));
+  });
+
+  it("you can save when you last read the announcements, and only that", async () => {
+    await assertSucceeds(setDoc(doc(as("maya"), "users/maya/bell/state"), { announcementsReadAt: 5 }));
+    await assertFails(setDoc(doc(as("maya"), "users/maya/bell/state"), { announcementsReadAt: 5, tokens: 999 }));
+    await assertFails(setDoc(doc(as("maya"), "users/maya/bell/other"), { announcementsReadAt: 5 }));
+  });
+
+  it("everyone signed in reads announcements, nobody writes them from the app", async () => {
+    await assertSucceeds(getDocs(collection(as("jake"), "announcements")));
+    await assertFails(getDocs(collection(signedOut(), "announcements")));
+    await assertFails(setDoc(doc(as("maya"), "announcements/a2"), { text: "fake news", at: 2 }));
+  });
+});
+
 describe("everything else", () => {
   it("is locked until we build it", async () => {
     await assertFails(setDoc(doc(as("maya"), "groups/g1"), { name: "hi" }));

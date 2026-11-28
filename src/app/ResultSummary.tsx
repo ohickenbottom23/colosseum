@@ -64,13 +64,13 @@ export default function ResultSummary({
       )}
 
       <div className="result-who small">
-        <AvatarStack faces={right.map((p) => faceFor(p.uid))} size={26} max={4} ring="var(--cream)" />
+        <AvatarStack faces={right.map((p) => faceFor(p.uid))} size={26} max={4} ring="var(--cream)" link />
         <strong className="win">Called it</strong>
         <span className="result-names">{right.length ? <PickNames picks={right} myUid={myUid} nameOf={nameOf} /> : "Nobody"}</span>
       </div>
       {wrong.length > 0 && (
         <div className="result-who small">
-          <AvatarStack faces={wrong.map((p) => faceFor(p.uid))} size={26} max={4} ring="var(--cream)" />
+          <AvatarStack faces={wrong.map((p) => faceFor(p.uid))} size={26} max={4} ring="var(--cream)" link />
           <strong className="loss">Missed</strong>
           <span className="result-names">
             <PickNames picks={wrong} myUid={myUid} nameOf={nameOf} />

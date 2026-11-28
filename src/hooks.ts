@@ -5,7 +5,7 @@ import { onAuthStateChanged, signOut, User as AuthUser } from "firebase/auth";
 import { collection, collectionGroup, doc, limit, onSnapshot, orderBy, query, QueryDocumentSnapshot, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { auth, db, functions } from "@/firebase";
-import { Arena, Comment, Position, User } from "@/lib/types";
+import { Announcement, Arena, BellNotification, Comment, GlorySnapshot, Position, Prediction, Profile, User } from "@/lib/types";
 
 // errors that mean the saved sign-in is dead (the account is gone, or the session was revoked).
 // Firebase keeps the user "signed in" anyway, so every read fails until we sign out ourselves.
@@ -223,4 +223,140 @@ export function useLatestTalk(callIds: string[]) {
   }, [key]);
 
   return latest;
+}
+
+// ---------- Records ----------
+
+// someone's public profile: rank, Glory, and stats (anyone signed in can see it)
+export function useProfile(uid: string | null) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(
+      doc(db, "profiles", uid),
+      (snap) => setProfile(snap.exists() ? (snap.data() as Profile) : null),
+      () => setProfile(null)
+    );
+  }, [uid]);
+  return profile;
+}
+
+// their Glory over time, oldest first, for the chart
+export function useGloryHistory(uid: string | null) {
+  const [points, setPoints] = useState<GlorySnapshot[]>([]);
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(
+      query(collection(db, "profiles", uid, "glory"), orderBy("at", "asc")),
+      (snap) => setPoints(snap.docs.map((d) => d.data() as GlorySnapshot)),
+      () => setPoints([])
+    );
+  }, [uid]);
+  return points;
+}
+
+// someone's picks. arenaIds = null for your own (all of them). for anyone else, only the arenas
+// you share with them, since that's all the rules let you see. empty means nothing to load
+export function usePicks(uid: string | null, arenaIds: string[] | null) {
+  const [picks, setPicks] = useState<Position[]>([]);
+  const arenaKey = arenaIds === null ? "*" : arenaIds.slice(0, 30).join(",");
+
+  useEffect(() => {
+    if (!uid || !arenaKey) {
+      setPicks([]);
+      return;
+    }
+    const base = collectionGroup(db, "positions");
+    const q =
+      arenaKey === "*"
+        ? query(base, where("uid", "==", uid))
+        : query(base, where("uid", "==", uid), where("arenaId", "in", arenaKey.split(",")));
+    return onSnapshot(
+      q,
+      (snap) => setPicks(snap.docs.map((d) => d.data() as Position)),
+      () => setPicks([])
+    );
+  }, [uid, arenaKey]);
+
+  return picks;
+}
+
+// a set of calls by id, kept in sync. calls you can't see (an arena you left) just don't show up
+export function useCalls(ids: string[]) {
+  const [calls, setCalls] = useState<Record<string, Prediction>>({});
+  const key = [...new Set(ids)].sort().join(",");
+
+  useEffect(() => {
+    if (!key) {
+      setCalls({});
+      return;
+    }
+    const stops = key.split(",").map((id) =>
+      onSnapshot(
+        doc(db, "predictions", id),
+        (snap) =>
+          setCalls((old) => {
+            const next = { ...old };
+            if (snap.exists()) next[id] = snap.data() as Prediction;
+            else delete next[id];
+            return next;
+          }),
+        () => {}
+      )
+    );
+    return () => stops.forEach((stop) => stop());
+  }, [key]);
+
+  return calls;
+}
+
+// every call in an arena, newest first (the latest 100)
+export function useArenaCalls(arenaId: string | null) {
+  const [calls, setCalls] = useState<Prediction[]>([]);
+  useEffect(() => {
+    if (!arenaId) {
+      setCalls([]);
+      return;
+    }
+    return onSnapshot(
+      query(collection(db, "predictions"), where("arenaId", "==", arenaId), orderBy("createdAt", "desc"), limit(100)),
+      (snap) => setCalls(snap.docs.map((d) => d.data() as Prediction)),
+      () => setCalls([])
+    );
+  }, [arenaId]);
+  return calls;
+}
+
+// ---------- the bell ----------
+
+// your notifications (newest first), the announcements, and how many of either you haven't read
+export function useBell(uid: string | null) {
+  const [notifications, setNotifications] = useState<BellNotification[]>([]);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [readAt, setReadAt] = useState(0); // when you last read the announcements
+
+  useEffect(() => {
+    if (!uid) return;
+    const stops = [
+      onSnapshot(
+        query(collection(db, "users", uid, "notifications"), orderBy("at", "desc"), limit(50)),
+        (snap) => setNotifications(snap.docs.map((d) => ({ ...(d.data() as BellNotification), id: d.id }))),
+        () => setNotifications([])
+      ),
+      onSnapshot(
+        query(collection(db, "announcements"), orderBy("at", "desc"), limit(10)),
+        (snap) => setAnnouncements(snap.docs.map((d) => ({ ...(d.data() as Announcement), id: d.id }))),
+        () => setAnnouncements([])
+      ),
+      onSnapshot(
+        doc(db, "users", uid, "bell", "state"),
+        (snap) => setReadAt(snap.exists() ? (snap.data().announcementsReadAt as number) : 0),
+        () => setReadAt(0)
+      ),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, [uid]);
+
+  const unread = notifications.filter((n) => !n.read).length + announcements.filter((a) => a.at > readAt).length;
+  return { notifications, announcements, readAt, unread };
 }

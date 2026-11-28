@@ -182,13 +182,13 @@ export default function ResultPage() {
       {call.status === "disputed" && <p className="result-line muted">This result is disputed. Everyone in the arena is voting on it.</p>}
 
       <div className="result-who">
-        <AvatarStack faces={right.map((p) => faceOf(p.uid, players))} size={30} />
+        <AvatarStack faces={right.map((p) => faceOf(p.uid, players))} size={30} link />
         <strong className="win">Called it</strong>
         <span className="result-names">{names(right)}</span>
       </div>
       {wrong.length > 0 && (
         <div className="result-who">
-          <AvatarStack faces={wrong.map((p) => faceOf(p.uid, players))} size={30} />
+          <AvatarStack faces={wrong.map((p) => faceOf(p.uid, players))} size={30} link />
           <strong className="loss">Missed</strong>
           <span className="result-names">{names(wrong)}</span>
         </div>

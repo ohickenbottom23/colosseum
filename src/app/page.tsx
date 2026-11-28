@@ -2,23 +2,22 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { signOut } from "firebase/auth";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
-import { auth, db } from "@/firebase";
+import { db } from "@/firebase";
 import { useAuthUser, useCallPositions, useLatestTalk, useMyArenas, useMyPositions, usePlayer, usePlayers, useSeenResults } from "@/hooks";
-import { resultLine, shortTime } from "@/format";
 import { Prediction } from "@/lib/types";
 import { picksCloseAt } from "@/lib/resolve";
 import { canVote } from "@/lib/disputes";
-import { RESOLVE_WINDOW_MS } from "@/lib/constants";
 import CallCard from "./CallCard";
 import CalledOutCard from "./CalledOutCard";
 import TabBar from "./TabBar";
 import Landing from "./Landing";
 import NewArenaForm from "./NewArenaForm";
 import RankStrip from "./RankStrip";
-import Avatar, { faceOf } from "./ui/Avatar";
-import Logo from "./ui/Logo";
+import AppHeader from "./AppHeader";
+import SettleItCard from "./SettleItCard";
+import WaitingList from "./WaitingList";
+import { faceOf } from "./ui/Avatar";
 
 export default function Home() {
   const { authUser, loading, setupError, granted } = useAuthUser();
@@ -29,7 +28,6 @@ export default function Home() {
   const arenas = useMyArenas(uid);
   const [calls, setCalls] = useState<Prediction[]>([]);
   const [finished, setFinished] = useState<Prediction[]>([]);
-  const [menuOpen, setMenuOpen] = useState(false);
   const router = useRouter();
   const seen = useSeenResults(uid);
 
@@ -57,8 +55,9 @@ export default function Home() {
     );
   }, [arenaKey]);
 
-  // calls in your arenas that just finished (settled or voided), newest first.
-  // open calls have no resolvedAt, so "after 0" leaves them out
+  // calls in your arenas that just finished (settled, voided, or being disputed), newest first.
+  // they don't show on Home anymore (that's Record), but disputes to vote on and the result
+  // screen come from here. open calls have no resolvedAt, so "after 0" leaves them out
   useEffect(() => {
     if (!arenaKey) {
       setFinished([]);
@@ -78,12 +77,8 @@ export default function Home() {
     );
   }, [arenaKey]);
 
-  // disputed calls in your arenas you haven't voted on yet (everyone in the arena votes). they go at the top
+  // disputed calls in your arenas you haven't voted on yet (everyone in the arena votes)
   const needsVote = authUser ? finished.filter((c) => !canVote(c, authUser.uid, true, Date.now())) : [];
-  // finished calls you played in or made (only the latest few)
-  const recent = authUser
-    ? finished.filter((c) => (myPositions.has(c.id) || c.creatorId === authUser.uid) && !needsVote.includes(c)).slice(0, 10)
-    : [];
 
   // a call you were in just got settled and you haven't seen how it went: show the result screen.
   // one at a time, newest first, and only from the last week so old ones don't pile up
@@ -99,7 +94,7 @@ export default function Home() {
   }, [unseenId, router]);
 
   // who picked what on every call on this screen, for the split bars and faces
-  const onScreen = [...calls, ...needsVote, ...recent].map((c) => c.id);
+  const onScreen = [...calls, ...needsVote].map((c) => c.id);
   const positionsByCall = useCallPositions(onScreen);
   // and the newest trash talk message on each
   const latestTalk = useLatestTalk(onScreen);
@@ -115,53 +110,24 @@ export default function Home() {
   const now = Date.now();
   const hasArenas = !!player && player.arenaIds?.length > 0;
 
-  // calls about you come first. being called out is the main reason people open the app
-  const aboutMe = calls.filter((c) => c.subjectId === authUser.uid);
-  // your own calls past their deadline, waiting for you to say what happened
-  const needsResult = calls
-    .filter((c) => c.creatorId === authUser.uid && c.deadline <= now && c.subjectId !== authUser.uid)
+  // what's going on right now, in this order (empty sections don't show):
+  // 1. your calls past their deadline, waiting on you to say what happened
+  const settleIt = calls
+    .filter((c) => c.creatorId === authUser.uid && c.deadline <= now)
     .sort((a, b) => a.deadline - b.deadline);
-  const shownAbove = new Set([...aboutMe, ...needsResult].map((c) => c.id));
+  // 2. calls about you
+  const calledOut = calls.filter((c) => c.subjectId === authUser.uid);
+  // 3. calls you can still pick a side on
+  const openToPick = calls.filter((c) => c.subjectId !== authUser.uid && !myPositions.has(c.id) && now < picksCloseAt(c));
+  // 4. disputes waiting on your vote (needsVote, above)
+  // 5. open calls you've picked, waiting on how they turn out
+  const shown = new Set([...settleIt, ...calledOut].map((c) => c.id));
+  const waiting = calls
+    .filter((c) => myPositions.has(c.id) && !shown.has(c.id))
+    .sort((a, b) => a.deadline - b.deadline);
+  const nothingGoingOn = !settleIt.length && !calledOut.length && !openToPick.length && !needsVote.length && !waiting.length;
 
-  // everything else that's open: ones still waiting on your side first, then the rest
-  const needsSide = (c: Prediction) => !myPositions.has(c.id) && now < picksCloseAt(c);
-  const openCalls = calls
-    .filter((c) => !shownAbove.has(c.id))
-    .sort((a, b) => Number(needsSide(b)) - Number(needsSide(a)) || b.createdAt - a.createdAt);
-
-  // how long you have left to settle one of your calls
-  function settleNote(c: Prediction): string {
-    const end = c.deadline + RESOLVE_WINDOW_MS;
-    return end > now ? `${shortTime(end - now)} left to settle` : "Time to settle is up";
-  }
-
-  // "You picked YES" (the card's status line already says where the call is at)
-  function openNote(c: Prediction): string | undefined {
-    const mine = myPositions.get(c.id);
-    if (!mine) return undefined;
-    return `You picked ${mine.side.toUpperCase()}${mine.onSelf ? " on yourself" : ""}`;
-  }
-
-  // what to say under a finished call ("Settled · NO" is already on the card)
-  function recentNote(c: Prediction): string | undefined {
-    const mine = myPositions.get(c.id);
-    if (c.status === "disputed") return "Disputed. Waiting on the vote";
-    if (c.status === "void") {
-      if (mine?.result) return resultLine(mine, true);
-      if (c.voidReason === "not_resolved" && c.creatorId === authUser?.uid) return "You didn't settle it in time";
-      return undefined;
-    }
-    return mine?.result ? resultLine(mine, false) : undefined;
-  }
-
-  // wins and losses look different on a settled call you were in
-  function recentTone(c: Prediction): "win" | "loss" | undefined {
-    const result = myPositions.get(c.id)?.result;
-    if (c.status !== "resolved" || !result) return undefined;
-    return result.won ? "win" : "loss";
-  }
-
-  const card = (c: Prediction, note?: string, action?: { label: string; href: string; quiet?: boolean }, noteTone?: "win" | "loss") => (
+  const card = (c: Prediction, note?: string, action?: { label: string; href: string }) => (
     <CallCard
       key={c.id}
       call={c}
@@ -170,7 +136,6 @@ export default function Home() {
       faceFor={faceFor}
       arenaName={arenaName(c.arenaId)}
       note={note}
-      noteTone={noteTone}
       now={now}
       latest={latestTalk[c.id]}
       action={action}
@@ -179,23 +144,7 @@ export default function Home() {
 
   return (
     <main className="with-tabs">
-      <header className="home-header">
-        <Logo />
-        {player && <span className="token-chip">{player.tokens} tokens</span>}
-        <div className="me-menu">
-          <button type="button" className="me-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Your account">
-            <Avatar face={faceFor(authUser.uid)} size={36} />
-          </button>
-          {menuOpen && (
-            <div className="menu panel">
-              <p className="menu-name">{player?.displayName}</p>
-              <button type="button" className="secondary" onClick={() => signOut(auth)}>
-                Sign out
-              </button>
-            </div>
-          )}
-        </div>
-      </header>
+      <AppHeader uid={authUser.uid} tokens={player?.tokens ?? null} />
 
       {setupError && <p className="error">{setupError}</p>}
       {granted > 0 && <p className="banner">+{granted} tokens for today</p>}
@@ -223,77 +172,68 @@ export default function Home() {
         </>
       )}
 
-      {/* your calls past their deadline come first: everyone's waiting on you to settle them */}
-      {needsResult.length > 0 && (
+      {settleIt.length > 0 && (
         <>
-          <h2>Settle these</h2>
+          <h2>Settle it</h2>
           <ul className="calls">
-            {needsResult.map((c) =>
-              card(c, settleNote(c), { label: "Settle it", href: `/call/${c.id}` })
-            )}
+            {settleIt.map((c) => (
+              <SettleItCard
+                key={c.id}
+                call={c}
+                positions={positionsByCall[c.id] ?? []}
+                myUid={authUser.uid}
+                nameOf={nameOf}
+                faceFor={faceFor}
+                now={now}
+              />
+            ))}
           </ul>
         </>
       )}
 
-      {/* someone disputed a result and you get a say */}
-      {needsVote.length > 0 && (
+      {calledOut.length > 0 && (
         <>
-          <h2>Vote on these</h2>
+          <h2>Called out</h2>
           <ul className="calls">
-            {needsVote.map((c) =>
-              card(c, `${nameOf(c.disputedBy ?? "").split(" ")[0]} disputed it`, {
-                label: "Vote",
-                href: `/call/${c.id}`,
-              })
-            )}
+            {calledOut.map((c) => (
+              <CalledOutCard
+                key={c.id}
+                call={c}
+                positions={positionsByCall[c.id] ?? []}
+                myUid={authUser.uid}
+                nameOf={nameOf}
+                faceFor={faceFor}
+                now={now}
+              />
+            ))}
           </ul>
         </>
       )}
 
-      {aboutMe.length > 0 && (
-        <ul className="calls">
-          {aboutMe.map((c) => (
-            <CalledOutCard
-              key={c.id}
-              call={c}
-              positions={positionsByCall[c.id] ?? []}
-              myUid={authUser.uid}
-              nameOf={nameOf}
-              faceFor={faceFor}
-              now={now}
-            />
-          ))}
-        </ul>
-      )}
-
-      {hasArenas && (
+      {openToPick.length > 0 && (
         <>
           <h2>Open calls</h2>
-          {openCalls.length === 0 && <p className="muted">Nothing open right now. Tap + to make a call.</p>}
+          <ul className="calls">{openToPick.map((c) => card(c, undefined, { label: "Pick a side", href: `/call/${c.id}` }))}</ul>
+        </>
+      )}
+
+      {needsVote.length > 0 && (
+        <>
+          <h2>Vote</h2>
           <ul className="calls">
-            {openCalls.map((c) => card(c, openNote(c), needsSide(c) ? { label: "Pick a side", href: `/call/${c.id}` } : undefined))}
+            {needsVote.map((c) => card(c, `${nameOf(c.disputedBy ?? "").split(" ")[0]} disputed it`, { label: "Vote", href: `/call/${c.id}` }))}
           </ul>
         </>
       )}
 
-      {recent.length > 0 && (
+      {waiting.length > 0 && (
         <>
-          <h2>Recent results</h2>
-          <ul className="calls">
-            {recent.map((c) =>
-              // settled calls you were in can reopen the full result screen any time
-              card(
-                c,
-                recentNote(c),
-                c.status !== "void" && myPositions.get(c.id)?.rankResult
-                  ? { label: "View result", href: `/result/${c.id}`, quiet: true }
-                  : undefined,
-                recentTone(c)
-              )
-            )}
-          </ul>
+          <h2>Waiting on results</h2>
+          <WaitingList calls={waiting} positionsByCall={positionsByCall} myUid={authUser.uid} faceFor={faceFor} now={now} />
         </>
       )}
+
+      {hasArenas && nothingGoingOn && <p className="muted">Nothing going on right now. Tap + to make a call.</p>}
 
       <TabBar />
     </main>

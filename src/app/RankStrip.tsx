@@ -24,7 +24,7 @@ export default function RankStrip({ player }: { player: User }) {
   }, [tier]);
 
   return (
-    <Link href="/leaderboard" className="panel rank-strip">
+    <Link href="/record" className="panel rank-strip">
       <RankShield key={flips} tier={tier} size={34} onTheLine={onTheLine} flip={flips > 0} />
       <div className="rank-strip-main">
         <p className="rank-name">{rankName(tier)}</p>

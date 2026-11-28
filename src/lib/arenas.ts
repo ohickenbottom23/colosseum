@@ -69,3 +69,9 @@ export function defaultArena(
   );
   return busiest[0].id;
 }
+
+// only the person who made the arena can rename it
+export function canRenameArena(arena: Pick<Arena, "memberIds" | "ownerId">, uid: string, name: string): string | null {
+  if (uid !== arena.ownerId) return "Only the person who made the arena can rename it";
+  return validateArenaName(name);
+}

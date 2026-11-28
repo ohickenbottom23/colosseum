@@ -2,7 +2,7 @@ import { Payout, Position, Prediction, RankResult, Side, User, VoidReason } from
 import { RESOLVE_WINDOW_MS } from "./constants";
 import { contrarianScore, gloryForWin, gloryForLoss, applyGlory } from "./glory";
 import { splitPot } from "./tokens";
-import { nextRankState, tierForGlory } from "./ranks";
+import { nextRankState, sideMultiplier, tierForGlory } from "./ranks";
 
 // ---------- checks for creating and joining ----------
 
@@ -137,11 +137,13 @@ export function settle(positions: Position[], outcome: Side): Payout[] {
 
   return positions.map((p) => {
     const won = p.side === outcome;
+    // the side's multiplier when it settled, so a record can say "1.8x" later
+    const multiplier = sideMultiplier(positions, p.side);
     let gloryChange;
 
     // a pick on a call about yourself wins or loses tokens like anyone's, but never Glory
     if (p.onSelf) {
-      return { uid: p.uid, tokenChange: tokenReturns.get(p.uid) ?? 0, gloryChange: 0, won, onSelf: true };
+      return { uid: p.uid, tokenChange: tokenReturns.get(p.uid) ?? 0, gloryChange: 0, won, multiplier, onSelf: true };
     }
 
     if (won) {
@@ -156,6 +158,7 @@ export function settle(positions: Position[], outcome: Side): Payout[] {
       tokenChange: tokenReturns.get(p.uid) ?? 0,
       gloryChange,
       won,
+      multiplier,
     };
   });
 }

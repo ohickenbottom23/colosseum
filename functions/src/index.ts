@@ -5,9 +5,10 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
-import { Arena, Payout, Position, Prediction, Side, User, VoidReason } from "../../src/lib/types";
+import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
 import { tierForGlory } from "../../src/lib/ranks";
-import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
+import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, canRenameArena, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
+import { onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory, tokensText } from "../../src/lib/record";
 import {
   canDelete,
   canResolve,
@@ -27,6 +28,41 @@ import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
 initializeApp();
 const db = getFirestore();
 
+// ---------- records, profiles, and the bell ----------
+
+// what anyone signed in can see about a player (profiles/{uid}): never their picks or tokens
+function profileOf(user: User): Profile {
+  return {
+    uid: user.uid,
+    name: user.displayName.split(" ")[0],
+    photoURL: user.photoURL ?? null,
+    glory: user.glory,
+    rankTier: user.rankTier ?? tierForGlory(user.glory),
+    onTheLine: user.onTheLine ?? false,
+    wins: user.wins,
+    calls: user.calls,
+    bestWin: user.bestWin ?? 0,
+    streak: user.streak ?? 0,
+  };
+}
+
+// one row in someone's bell
+function notify(tx: Transaction, uid: string, type: NotificationType, text: string, callId: string | null, at: number) {
+  tx.set(db.collection(`users/${uid}/notifications`).doc(), { type, text, callId, at, read: false });
+}
+
+// after a call someone was in is settled (or a vote changes it): a point on their Glory chart
+// if it moved, their public profile, and the bell (the result, and any rank change)
+function recordResult(tx: Transaction, uid: string, before: User, after: User, callId: string, text: string, rank: RankResult) {
+  const now = Date.now();
+  if (after.glory !== before.glory) tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: after.glory });
+  tx.set(db.doc(`profiles/${uid}`), profileOf(after));
+  notify(tx, uid, "settled", text, callId, now);
+  if (rank.after > rank.before) notify(tx, uid, "rank_up", rankUpText(rank.after), null, now);
+  else if (rank.after < rank.before) notify(tx, uid, "rank_down", rankDownText(rank.after), null, now);
+  else if (rank.onTheLine && !rank.onTheLineBefore) notify(tx, uid, "on_the_line", onTheLineText(rank.after), null, now);
+}
+
 // the app calls this every time it opens. makes the player record the first time,
 // and hands out the daily tokens once per day in the player's own timezone.
 // safe to call as many times as you want
@@ -40,9 +76,11 @@ export const ensureUser = onCall(async (request) => {
   const ref = db.doc(`users/${uid}`);
   const fromPhone = request.data?.timeZone; // checked in pickTimeZone, junk gets ignored
 
+  const profileRef = db.doc(`profiles/${uid}`);
+
   // transaction so two calls at once can't both create it or both get the grant
   const granted = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const [snap, profileSnap] = await Promise.all([tx.get(ref), tx.get(profileRef)]);
     const now = Date.now();
 
     if (!snap.exists) {
@@ -63,13 +101,31 @@ export const ensureUser = onCall(async (request) => {
         lastGrantDate: localDate(now, timeZone), // starting tokens count as today's
         timeZone,
         timeZoneChangedAt: now,
+        bestWin: 0,
+        streak: 0,
         createdAt: now,
       };
       tx.set(ref, user);
+      // their public profile, and the first point on their Glory chart
+      tx.set(profileRef, profileOf(user));
+      tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
       return 0;
     }
 
     const user = snap.data() as User;
+
+    // players from before best win and streak were saved: work them out once from their
+    // settled picks (the ones with a rankResult), oldest first
+    let stats: { bestWin: number; streak: number } | null = null;
+    if (typeof user.streak !== "number") {
+      const picks = await tx.get(db.collectionGroup("positions").where("uid", "==", uid));
+      const settled = picks.docs
+        .map((d) => d.data() as Position)
+        .filter((p) => p.result && p.rankResult)
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((p) => ({ won: p.result!.won, tokenChange: p.result!.tokenChange, stake: p.stake, onSelf: p.onSelf }));
+      stats = statsFromHistory(settled);
+    }
     const tz = pickTimeZone(user.timeZone, fromPhone, user.timeZoneChangedAt ?? 0, now);
     const today = localDate(now, tz.timeZone);
 
@@ -95,7 +151,17 @@ export const ensureUser = onCall(async (request) => {
       updates.lastGrantDate = today;
     }
 
+    if (stats) Object.assign(updates, stats);
     if (Object.keys(updates).length > 0) tx.update(ref, updates);
+
+    // players from before profiles existed get one now, with the first point on their Glory chart
+    if (!profileSnap.exists) {
+      tx.set(profileRef, profileOf({ ...user, ...updates }));
+      tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
+    } else if (stats) {
+      tx.set(profileRef, profileOf({ ...user, ...updates }));
+    }
+    if (granted > 0) notify(tx, uid, "tokens", tokensText(granted), null, now);
     return granted;
   });
 
@@ -421,8 +487,19 @@ function finishCall(
     if (!user) continue;
     // a settled call can move your rank. voided ones (refunds) never do, so no rankResult
     const { player, rankResult } = playerAfter(user, payout, counted);
-    updates.set(payout.uid, { ...player });
     tx.update(ref.collection("positions").doc(payout.uid), rankResult ? { result: payout, rankResult } : { result: payout });
+    if (!counted || !rankResult) {
+      updates.set(payout.uid, { ...player });
+      continue;
+    }
+
+    // a settled pick also moves their streak and best win, and goes on their record and in the bell
+    const stake = call.positions.find((p) => p.uid === payout.uid)?.stake ?? 0;
+    const stats = statsAfter({ bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 }, payout, stake);
+    const fields = { ...player, ...stats };
+    updates.set(payout.uid, fields);
+    const moved = rankResult.gloryAfter - rankResult.gloryBefore;
+    recordResult(tx, payout.uid, user, { ...user, ...fields }, ref.id, settledText(call.prediction.text, payout, stake, moved), rankResult);
   }
 
   if (missedResolve) {
@@ -551,7 +628,12 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
     if (!user || !payout || !position.result || !position.rankResult) continue;
 
     const { player, rankResult } = redoResult(user, { result: position.result, rankResult: position.rankResult }, payout);
-    updates.set(position.uid, { ...player });
+    const stats = statsAfterFlip({ bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 }, position.result, payout, position.stake);
+    const fields = { ...player, ...stats };
+    updates.set(position.uid, fields);
+    const moved = rankResult.gloryAfter - rankResult.gloryBefore;
+    const text = `A vote changed the result. ${settledText(call.prediction.text, payout, position.stake, moved)}`;
+    recordResult(tx, position.uid, user, { ...user, ...fields }, ref.id, text, rankResult);
     tx.update(ref.collection("positions").doc(position.uid), { result: payout, rankResult });
     // so home shows them the result screen again with the new result
     tx.delete(db.doc(`users/${position.uid}/seen/${ref.id}`));
@@ -677,6 +759,26 @@ function cleanArenaId(id: unknown): string {
 }
 
 // leave an arena you're in
+// the arena's owner renames it. open calls' public previews show the arena's name, so they're redone
+export const renameArena = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const arenaId = cleanArenaId(request.data?.arenaId);
+  const name = typeof request.data?.name === "string" ? request.data.name : "";
+  const arenaRef = db.doc(`arenas/${arenaId}`);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(arenaRef);
+    if (!snap.exists) throw new HttpsError("not-found", "That arena doesn't exist");
+    const problem = canRenameArena(snap.data() as Arena, request.auth!.uid, name);
+    if (problem) throw new HttpsError("failed-precondition", problem);
+    tx.update(arenaRef, { name: name.trim() });
+  });
+
+  const open = await db.collection("predictions").where("arenaId", "==", arenaId).where("status", "==", "open").get();
+  await Promise.all(open.docs.map((d) => refreshPreview(d.id)));
+  return { ok: true };
+});
+
 export const leaveArena = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
   const arenaId = cleanArenaId(request.data?.arenaId);

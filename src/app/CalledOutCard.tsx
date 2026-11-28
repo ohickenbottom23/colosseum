@@ -6,6 +6,7 @@ import Avatar, { Face } from "./ui/Avatar";
 import { CallRing, SelfTag } from "./ui/SplitRing";
 import { SideFaces } from "./CallCard";
 import TakeDown from "./TakeDown";
+import PersonLink from "./ui/PersonLink";
 
 // an open call about you, at the top of home. you can jump in against it, or take it down
 export default function CalledOutCard({
@@ -35,17 +36,19 @@ export default function CalledOutCard({
     <li className="call called-out">
       <Link href={`/call/${call.id}`} className="plain-link call-link">
         <div className="called-out-top">
-          <Avatar face={faceFor(call.creatorId)} size={34} />
+          <Avatar face={faceFor(call.creatorId)} size={34} link />
           <div className="call-body">
             <p className="label called-out-label">Called out</p>
-            <p className="called-out-who one-line">{nameOf(call.creatorId)} made a call about you</p>
+            <p className="called-out-who one-line">
+              <PersonLink uid={call.creatorId}>{nameOf(call.creatorId)}</PersonLink> made a call about you
+            </p>
           </div>
         </div>
         <p className="called-out-text">{call.text}</p>
         {/* once picks close, this moves down to where the button was */}
         {canPick && <p className="call-status one-line">{status}</p>}
         <CallRing call={call} positions={positions} now={now} />
-        <SideFaces positions={positions} faceFor={faceFor} />
+        <SideFaces positions={positions} faceFor={faceFor} link />
       </Link>
 
       <div className="card-actions">

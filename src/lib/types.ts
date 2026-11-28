@@ -35,6 +35,8 @@ export interface User {
   timeZoneChangedAt: number; // so they can only switch once a week
   rankTier: number; // 1 Recruit to 5 Legend. only the settle function changes it
   onTheLine: boolean; // under their rank's floor. one more settled loss drops them
+  bestWin?: number; // the most tokens they've come out ahead on one call (not counting picks on yourself)
+  streak?: number; // settled calls they've called right in a row. a miss resets it
   createdAt: number;
 }
 
@@ -99,6 +101,7 @@ export interface Payout {
   tokenChange: number; // what they get back, 0 if they lost
   gloryChange: number;
   won: boolean;
+  multiplier?: number | null; // their side's multiplier when it settled ("1.8x"), missing on older results
   onSelf?: boolean; // a pick on a call about yourself. 0 Glory and it doesn't count toward your record
 }
 
@@ -136,4 +139,45 @@ export interface PublicPreview {
   no: { faces: PreviewFace[]; total: number; multiplier: number | null };
   reactions: number;
   comments: number;
+}
+
+// profiles/{uid}: what anyone signed in can see about a player, even without sharing an arena.
+// their rank, Glory, and stats, never their picks. written only by Cloud Functions
+export interface Profile {
+  uid: string;
+  name: string; // first name only
+  photoURL: string | null;
+  glory: number;
+  rankTier: number;
+  onTheLine: boolean;
+  wins: number;
+  calls: number;
+  bestWin: number;
+  streak: number;
+}
+
+// profiles/{uid}/glory/{id}: a point on their Glory over time chart, saved whenever their Glory changes
+export interface GlorySnapshot {
+  at: number;
+  glory: number;
+}
+
+// users/{uid}/notifications/{id}: the bell. written only by Cloud Functions, and only for
+// the important stuff. the player can only mark them read
+export type NotificationType = "tokens" | "settled" | "rank_up" | "rank_down" | "on_the_line";
+
+export interface BellNotification {
+  id: string;
+  type: NotificationType;
+  text: string;
+  callId: string | null; // tapping it opens this call, or Record if there isn't one
+  at: number;
+  read: boolean;
+}
+
+// announcements/{id}: written by hand in the console, everyone signed in can read them
+export interface Announcement {
+  id: string;
+  text: string;
+  at: number;
 }

@@ -7,6 +7,7 @@ import { CommentIcon } from "./ui/Icons";
 import Avatar, { Face } from "./ui/Avatar";
 import AvatarStack from "./ui/AvatarStack";
 import { CallRing, SelfTag } from "./ui/SplitRing";
+import PersonLink from "./ui/PersonLink";
 
 // a face for whatever the call is about: the person, or the label ("the weather") as an icon
 export function subjectFace(call: Prediction, faceFor: (uid: string) => Face): Face {
@@ -20,23 +21,25 @@ export function SideFaces({
   faceFor,
   size = 24,
   ring = "var(--cream)",
+  link = false,
 }: {
   positions: Position[];
   faceFor: (uid: string) => Face;
   size?: number;
   ring?: string; // the background color behind the faces
+  link?: boolean; // tapping a face opens their Record
 }) {
   const yes = positions.filter((p) => p.side === "yes");
   const no = positions.filter((p) => p.side === "no");
   return (
     <div className="call-people">
       <span className="call-people-side">
-        <AvatarStack faces={yes.map((p) => faceFor(p.uid))} size={size} max={5} ring={ring} />
+        <AvatarStack faces={yes.map((p) => faceFor(p.uid))} size={size} max={5} ring={ring} link={link} />
         {yes.some((p) => p.onSelf) && <SelfTag />}
       </span>
       <span className="call-people-side">
         {no.some((p) => p.onSelf) && <SelfTag />}
-        <AvatarStack faces={no.map((p) => faceFor(p.uid))} size={size} max={4} ring={ring} />
+        <AvatarStack faces={no.map((p) => faceFor(p.uid))} size={size} max={4} ring={ring} link={link} />
       </span>
     </div>
   );
@@ -72,12 +75,12 @@ export default function CallCard({
     <li className="call">
       <Link href={`/call/${call.id}`} className="plain-link call-link">
         <div className="call-top">
-          <Avatar face={subjectFace(call, faceFor)} size={40} />
+          <Avatar face={subjectFace(call, faceFor)} size={40} link />
           <div className="call-body">
             <p className={call.text ? "call-text" : "call-text removed"}>{callText(call.text)}</p>
             {/* both one line, cut off with "..." rather than wrapping */}
             <p className="call-meta one-line">
-              {nameOf(call.creatorId)}
+              <PersonLink uid={call.creatorId}>{nameOf(call.creatorId)}</PersonLink>
               {arenaName && <> · {arenaName}</>}
             </p>
             <p className="call-status one-line">{statusLine(call, picksCloseAt(call), now, nameOf(call.creatorId))}</p>
@@ -88,7 +91,7 @@ export default function CallCard({
         {call.text && (
           <>
             <CallRing call={call} positions={positions} now={now} />
-            <SideFaces positions={positions} faceFor={faceFor} />
+            <SideFaces positions={positions} faceFor={faceFor} link />
           </>
         )}
 
@@ -125,7 +128,7 @@ export function PickNames({ picks, myUid, nameOf }: { picks: Position[]; myUid: 
       {sorted.map((p, i) => (
         <span key={p.uid}>
           {i > 0 && ", "}
-          {p.uid === myUid ? "You" : nameOf(p.uid).split(" ")[0]}
+          <PersonLink uid={p.uid}>{p.uid === myUid ? "You" : nameOf(p.uid).split(" ")[0]}</PersonLink>
           {p.onSelf && <> <SelfTag /></>}
         </span>
       ))}
