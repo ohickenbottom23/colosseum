@@ -49,5 +49,6 @@ export const RANKS = [
   { tier: 5, name: "Legend", floor: 600 },
 ];
 
-// trash talk
-export const MAX_COMMENT = 200;
+// chat
+export const MAX_MESSAGE = 500; // characters in one chat message
+export const CHAT_PAGE = 50; // messages loaded at a time

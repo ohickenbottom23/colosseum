@@ -10,7 +10,7 @@ import { Face } from "./ui/Avatar";
 import { ChevronIcon } from "./ui/Icons";
 import BottomSheet from "./ui/BottomSheet";
 import { SideFaces } from "./CallCard";
-import { QuickReactions } from "./TrashTalk";
+import { CallReactions } from "./ui/Reactions";
 
 // "Waiting on results" on Home: open calls you've picked, one compact row each. tapping one
 // slides up a sheet with your pick, what you'd get if you're right, the ring, who's where,
@@ -85,7 +85,7 @@ export default function WaitingList({
               <SideFaces positions={positions} faceFor={faceFor} ring="var(--garnet-deep)" link />
             </div>
 
-            <QuickReactions callId={call.id} myUid={myUid} />
+            <CallReactions callId={call.id} myUid={myUid} />
 
             <Link href={`/call/${call.id}`} className="button">
               Open the call

@@ -134,8 +134,7 @@ button.secondary {
 
 /* disabled buttons are an outline, never a faded fill (faded gold turns a muddy brown) */
 button:disabled,
-button.main:disabled,
-button.chip.talk:disabled {
+button.main:disabled {
   background: transparent;
   color: var(--cream-muted);
   border: 2px solid var(--cream-muted);
@@ -1569,125 +1568,6 @@ main.invite > button {
   color: var(--cream-muted);
 }
 
-/* trash talk */
-.trash-talk {
-  margin-top: 28px;
-  padding-top: 8px;
-  border-top: 1px solid var(--panel-border);
-}
-
-button.chip.talk {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: var(--garnet-deep);
-  font-weight: 800;
-}
-
-button.chip.talk:disabled {
-  border-style: dashed;
-}
-
-/* a quick reaction in the thread: a bold chip, so it stands out from typed comments */
-.talk-chip {
-  display: inline-block;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--cream);
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.reaction-line .comment-body p {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* on cream cards the chip flips to garnet */
-.call .talk-chip {
-  background: var(--garnet);
-  color: var(--cream);
-}
-
-.talk-chip.small {
-  padding: 1px 8px;
-  font-size: 12px;
-}
-
-.comments {
-  list-style: none;
-  padding: 0;
-  margin: 16px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.comment {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-
-.comment-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.comment-body p {
-  margin: 4px 0 0;
-  overflow-wrap: anywhere;
-}
-
-.comment-tools {
-  display: flex;
-  gap: 14px;
-  margin-top: 4px;
-}
-
-.comment-tools .link-button {
-  font-size: 13px;
-}
-
-.comment-edit input {
-  padding: 8px 10px;
-}
-
-.comment-form {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.comment-form button {
-  width: auto;
-  padding: 0 18px;
-}
-
-/* trash talk counts on home cards */
-/* the newest trash talk message on a home card, one line */
-.call-latest {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.call-latest strong {
-  color: var(--ink);
-}
-
-.call-latest svg {
-  vertical-align: -2px;
-}
-
 /* a quiet link under a card, like "View result" */
 a.card-link {
   font-size: 14px;
@@ -1990,14 +1870,16 @@ main.invite.landing .how-it-works {
 .call .win,
 .card .win,
 .result .win,
-.estimate .win {
+.estimate .win,
+.chat-card .win {
   color: var(--win-on-cream);
 }
 
 .call .loss,
 .card .loss,
 .result .loss,
-.estimate .loss {
+.estimate .loss,
+.chat-card .loss {
   color: var(--garnet);
 }
 
@@ -2953,14 +2835,6 @@ button.settings-button {
   }
 }
 
-/* the sheet is the panel color, so chips on it get the page color to stand out */
-.sheet button.chip.talk {
-  background: var(--garnet);
-}
-
-.sheet button.chip.talk:disabled {
-  background: transparent;
-}
 
 /* "Jake hasn't played yet · Call them out" fits on one line */
 .not-played {
@@ -2976,4 +2850,452 @@ button.settings-button {
 .not-played .call-out-link {
   flex: none;
   font-size: 13px;
+}
+
+/* ---------- reactions: chips with counts, yours outlined in gold, and the pop-up set ---------- */
+.reactions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+button.reaction-chip {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  background: rgba(107, 78, 74, 0.12);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* on garnet (the call page, sheets) the chips are lighter */
+.panel button.reaction-chip,
+.call-reactions button.reaction-chip,
+.sheet button.reaction-chip {
+  background: rgba(247, 240, 227, 0.14);
+  color: var(--cream);
+}
+
+button.reaction-chip.mine {
+  border-color: var(--gold);
+}
+
+button.reaction-chip.add {
+  min-width: 30px;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+/* the white rounded bar that pops up above, quick scale and fade */
+.reaction-picker {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 41;
+  /* its own width, not the (often empty) reaction row it hangs off */
+  width: max-content;
+  max-width: min(330px, calc(100vw - 32px));
+  padding: 6px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 6px 24px rgba(42, 10, 12, 0.25);
+  transform-origin: bottom left;
+  animation: picker-in 150ms ease-out;
+}
+
+@keyframes picker-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.picker-set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+button.picker-item {
+  width: auto;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background: none;
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1;
+}
+
+/* the phrases are words, not emoji, so they're smaller */
+button.picker-item:nth-child(n + 8) {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+button.picker-item.mine {
+  border-color: var(--gold);
+}
+
+button.picker-delete {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(115, 0, 10, 0.08);
+  color: var(--garnet);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.call-reactions {
+  margin-top: 28px;
+}
+
+/* ---------- chat ---------- */
+/* the whole screen: garnet header, white messages that scroll, the white input bar, then the tabs */
+main.chat-page {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 0 calc(70px + env(safe-area-inset-bottom));
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--garnet);
+}
+
+.chat-head h1 {
+  margin: 0;
+}
+
+.chat-head-icon {
+  flex: none;
+  height: 28px;
+}
+
+.chat-head-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-head-main p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--cream-muted);
+}
+
+.arena-switch.small select {
+  font-size: 22px;
+}
+
+.chat-empty {
+  padding: 16px;
+}
+
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none; /* the chat keeps its own place when older messages load */
+  padding: 12px 12px 6px;
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.chat-older {
+  margin: 8px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chat-day {
+  margin: 14px 0 8px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+.chat-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.chat-row.mine {
+  justify-content: flex-end;
+}
+
+.chat-face {
+  flex: none;
+  width: 30px;
+}
+
+.chat-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 78%;
+  min-width: 0;
+}
+
+.chat-row.mine .chat-stack {
+  align-items: flex-end;
+}
+
+.chat-name {
+  margin: 4px 0 0 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+/* other people's bubbles are light with dark text, yours are garnet with cream text */
+.chat-bubble {
+  padding: 8px 12px;
+  border-radius: 16px 16px 16px 6px;
+  background: #f2ece4;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none; /* the long press is ours, not the phone's copy menu */
+}
+
+.chat-row.mine .chat-bubble {
+  border-radius: 16px 16px 6px 16px;
+  background: var(--garnet);
+  color: var(--cream);
+}
+
+.chat-row.mine .reaction-picker {
+  left: auto;
+  right: 0;
+  transform-origin: bottom right;
+}
+
+/* the app's cards in the chat */
+.chat-row.card-row {
+  flex-direction: column;
+  align-items: stretch;
+  margin: 8px 0;
+}
+
+.chat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--cream);
+  color: var(--ink);
+  border: 2px solid rgba(107, 78, 74, 0.2);
+}
+
+/* a call to pick a side on gets a gold border */
+.chat-card.call-card {
+  border-color: var(--gold);
+}
+
+.chat-card p {
+  margin: 0;
+}
+
+.chat-card-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+a.chat-card-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.chat-card-status {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.chat-card-mine {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.chat-card-sides {
+  display: flex;
+  gap: 10px;
+}
+
+/* the big YES and NO on a card. links on call cards, buttons on dispute cards */
+.chat-card-sides .card-choice {
+  flex: 1;
+  display: block;
+  padding: 12px;
+  border-radius: 10px;
+  text-align: center;
+  text-decoration: none;
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 22px;
+  font-weight: 400;
+  color: var(--on-side);
+}
+
+.chat-card-sides .card-choice.yes {
+  background: var(--yes);
+}
+
+.chat-card-sides .card-choice.no {
+  background: var(--no);
+}
+
+.chat-card-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-card-confirm button.card-button {
+  width: auto;
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: var(--garnet);
+  color: var(--cream);
+  font-weight: 800;
+}
+
+.settled-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.settled-lines .win {
+  color: var(--win-on-cream);
+}
+
+.settled-lines .loss {
+  color: var(--garnet);
+}
+
+.muted-on-white {
+  color: var(--muted);
+}
+
+.chat-row.card-row .reactions {
+  margin-top: 6px;
+}
+
+/* white input bar: rounded box and the gold send button */
+.chat-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #ffffff;
+  border-top: 1px solid rgba(107, 78, 74, 0.15);
+}
+
+.chat-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(107, 78, 74, 0.3);
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 16px; /* 16px or iPhones zoom in on tap */
+}
+
+button.chat-send {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--gold);
+  color: var(--ink);
+}
+
+button.chat-send:disabled {
+  background: transparent;
+  border: 2px solid rgba(107, 78, 74, 0.3);
+  color: var(--muted);
+}
+
+.chat-error {
+  margin: 0;
+  padding: 0 12px 6px;
+  background: #ffffff;
+  color: var(--error-on-cream);
+}
+
+/* the unread count on the Chat tab */
+.tab-count {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  margin-left: 6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--cream);
+  color: var(--garnet);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reaction-picker {
+    animation: none;
+  }
 }

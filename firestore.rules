@@ -12,6 +12,16 @@ service cloud.firestore {
       return signedIn() && arenaId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.arenaIds;
     }
 
+    // adding a reaction: as yourself, one of the set, saved as "{uid}_{type}" so it's clearly
+    // yours, at the server's time. the place you're reacting has its own member check
+    function isMyReaction(reactionId) {
+      return request.resource.data.keys().hasOnly(["uid", "type", "createdAt"])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.type in ["heart", "sob", "laugh", "fire", "skull", "hat", "eyes", "noshot", "lockit", "cap"]
+        && reactionId == request.auth.uid + "_" + request.resource.data.type
+        && request.resource.data.createdAt == request.time;
+    }
+
     // your own arenas, from your own player record
     function myArenaIds() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.arenaIds;
@@ -42,6 +52,16 @@ service cloud.firestore {
         allow create, delete: if false;
       }
 
+      // when you last read each arena's chat (one doc per arena), for the Chat tab's unread count.
+      // only yours, at the server's time
+      match /chatReads/{arenaId} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(["readAt"])
+          && request.resource.data.readAt == request.time;
+        allow delete: if false;
+      }
+
       // when you last read the announcements, so the bell knows which are new. only yours
       match /bell/{doc} {
         allow read: if signedIn() && request.auth.uid == uid;
@@ -57,6 +77,31 @@ service cloud.firestore {
     match /arenas/{arenaId} {
       allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
       allow write: if false;
+
+      // the arena's chat. only members read or send. people send text as themselves, up to 500
+      // characters, and can delete their own. the cards (a call posted, settled, a dispute) are
+      // only written by Cloud Functions, and nobody can edit anything
+      match /messages/{messageId} {
+        allow read: if inArena(arenaId);
+        allow create: if inArena(arenaId)
+          && request.resource.data.keys().hasOnly(["kind", "uid", "text", "createdAt"])
+          && request.resource.data.kind == "text"
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 500
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind == "text";
+
+        // reactions on a message: members only, and only your own
+        match /reactions/{reactionId} {
+          allow read: if inArena(arenaId);
+          allow create: if inArena(arenaId) && isMyReaction(reactionId);
+          allow update: if false;
+          allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid;
+        }
+      }
     }
 
     // calls are only visible to members of the arena they were posted in.
@@ -73,52 +118,24 @@ service cloud.firestore {
         allow write: if false;
       }
 
-      // ---------- trash talk ----------
-      // the one thing the app writes straight to Firestore, since it never touches glory or tokens.
-      // only arena members, only as yourself, and not on a call the subject took down (its text is wiped)
-
       function theCall() {
         return get(/databases/$(database)/documents/predictions/$(predictionId)).data;
       }
 
-      function canTalk() {
-        return inArena(theCall().arenaId) && theCall().text != "";
+      // reactions on a call: members only, only your own, and not on a call the subject took
+      // down (its text is wiped)
+      match /reactions/{reactionId} {
+        allow read: if inArena(theCall().arenaId);
+        allow create: if inArena(theCall().arenaId) && theCall().text != "" && isMyReaction(reactionId);
+        allow update: if false;
+        allow delete: if inArena(theCall().arenaId) && resource.data.uid == request.auth.uid;
       }
 
-      // a typed comment: some text, up to 200 characters
-      function isComment(data) {
-        return data.keys().hasOnly(["uid", "text", "createdAt", "edited"])
-          && data.text is string
-          && data.text.size() > 0
-          && data.text.size() <= 200;
-      }
-
-      // a quick reaction: one of the three presets, with no text
-      function isQuickReaction(data) {
-        return data.keys().hasOnly(["uid", "text", "reaction", "createdAt", "edited"])
-          && data.reaction in ["noshot", "lockit", "cap"]
-          && data.text == "";
-      }
-
-      // the thread: typed comments and quick reactions. you can delete your own of either,
-      // and edit your own typed comments (a quick reaction has nothing to edit).
-      // "not the same reaction twice in a row" is checked in the app, since rules can't look at the latest message
+      // the old trash talk thread. calls don't show it anymore (reactions and Chat replaced it),
+      // so nothing new can be written there. the old messages stay where they are
       match /comments/{commentId} {
         allow read: if inArena(theCall().arenaId);
-        allow create: if canTalk()
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.createdAt == request.time
-          && request.resource.data.edited == false
-          && (isComment(request.resource.data) || isQuickReaction(request.resource.data));
-        allow update: if canTalk()
-          && resource.data.uid == request.auth.uid
-          && !("reaction" in resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["text", "edited"])
-          && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
-          && request.resource.data.text.size() <= 200
-          && request.resource.data.edited == true;
-        allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+        allow write: if false;
       }
     }
 

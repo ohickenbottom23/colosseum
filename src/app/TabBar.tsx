@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useChatUnread } from "@/hooks";
 import { ArenaIcon, ChatIcon, HomeIcon, PlusIcon, RecordIcon } from "./ui/Icons";
 
 const TABS = [
@@ -12,15 +13,17 @@ const TABS = [
 ];
 
 // the bar along the bottom: Home, Record, the raised gold + (make a call), Arenas, Chat.
-// the tab you're on gets a small gold bar under it
-export default function TabBar() {
+// the tab you're on gets a small gold bar under it, and Chat shows how many messages you haven't read
+export default function TabBar({ uid, arenaIds }: { uid: string; arenaIds: string[] }) {
   const path = usePathname();
+  const unread = useChatUnread(uid, arenaIds);
   const isOn = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
 
   const tab = (t: (typeof TABS)[number]) => (
     <Link key={t.href} href={t.href} className={isOn(t.href) ? "tab on" : "tab"}>
       {t.icon}
       <span>{t.label}</span>
+      {t.href === "/chat" && unread > 0 && <span className="tab-count">{unread > 99 ? "99+" : unread}</span>}
     </Link>
   );
 

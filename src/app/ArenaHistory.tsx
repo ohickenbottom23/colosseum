@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallPositions } from "@/hooks";
 import { formatGlory, statusLine } from "@/format";
 import { picksCloseAt } from "@/lib/resolve";
-import { joinNames } from "@/lib/trashTalk";
+import { joinNames } from "@/lib/chat";
 import { Position, Prediction } from "@/lib/types";
 
 // every call in the arena, even ones you sat out, newest first.

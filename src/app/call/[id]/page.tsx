@@ -10,7 +10,6 @@ import Landing from "../../Landing";
 import SharedCallInvite from "../../SharedCallInvite";
 import ShareButton from "../../ShareButton";
 import TakeDown from "../../TakeDown";
-import TrashTalk from "../../TrashTalk";
 import DisputeBox from "../../DisputeBox";
 import ResultSummary from "../../ResultSummary";
 import { CallRing, SelfTag } from "../../ui/SplitRing";
@@ -25,6 +24,7 @@ import { DAILY_TOKENS, RESOLVE_WINDOW_MS } from "@/lib/constants";
 import { formatMultiplier, rankOutlook, sideMultiplier, tierForGlory } from "@/lib/ranks";
 import { Arena, Position, Prediction, PublicPreview, Side } from "@/lib/types";
 import PersonLink from "../../ui/PersonLink";
+import { CallReactions } from "../../ui/Reactions";
 
 
 export default function CallPage() {
@@ -445,7 +445,13 @@ export default function CallPage() {
           <p className="muted small">You can&apos;t switch sides once you pick.</p>
         </div>
       )}
-      <TrashTalk callId={call.id} myUid={authUser.uid} faceFor={(u) => faceOf(u, players)} open={!!call.text} />
+      {/* reactions are the only commentary on a call now. real conversation happens in Chat */}
+      {call.text && (
+        <section className="call-reactions">
+          <h2>Reactions</h2>
+          <CallReactions callId={call.id} myUid={authUser.uid} />
+        </section>
+      )}
 
       {/* the person it's about can always take it down until it's settled */}
       {!canDelete(call, authUser.uid) && (

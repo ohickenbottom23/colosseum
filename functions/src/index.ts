@@ -7,6 +7,7 @@ import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
 import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
 import { tierForGlory } from "../../src/lib/ranks";
+import { applyGlory } from "../../src/lib/glory";
 import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, canRenameArena, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
 import { onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory, tokensText } from "../../src/lib/record";
 import {
@@ -44,6 +45,12 @@ function profileOf(user: User): Profile {
     bestWin: user.bestWin ?? 0,
     streak: user.streak ?? 0,
   };
+}
+
+// the app's own posts in an arena's chat (people can't write these, only Cloud Functions):
+// a call was posted, a call settled, or a result is being disputed
+function postToChat(tx: Transaction, arenaId: string, card: Record<string, unknown>) {
+  tx.set(db.collection(`arenas/${arenaId}/messages`).doc(), { ...card, createdAt: FieldValue.serverTimestamp() });
 }
 
 // one row in someone's bell
@@ -255,6 +262,8 @@ export const createCall = onCall(async (request) => {
     tx.update(userRef, { tokens: user.tokens - stake });
     // so the app can tell which arena is busiest (for picking a default arena)
     tx.update(db.doc(`arenas/${arenaId}`), { lastCallAt: now });
+    // and the arena's chat gets a card people can pick a side from
+    postToChat(tx, arenaId, { kind: "call", uid, callId: ref.id });
   });
 
   return { id: ref.id };
@@ -424,27 +433,28 @@ async function refreshPreview(callId: string) {
       return;
     }
 
-    const [positionSnaps, arenaSnap, threadSnaps] = await Promise.all([
+    const [positionSnaps, arenaSnap, reactionSnaps] = await Promise.all([
       tx.get(callRef.collection("positions")),
       tx.get(db.doc(`arenas/${call.arenaId}`)),
-      tx.get(callRef.collection("comments")),
+      tx.get(callRef.collection("reactions")),
     ]);
     const positions = positionSnaps.docs.map((d) => d.data() as Position);
     const uids = [...new Set([...(call.subjectId ? [call.subjectId] : []), ...positions.map((p) => p.uid)])];
     const userSnaps = uids.length ? await tx.getAll(...uids.map((u) => db.doc(`users/${u}`))) : [];
     const users = new Map(userSnaps.filter((u) => u.exists).map((u) => [u.id, u.data() as User]));
-    const thread = threadSnaps.docs.map((d) => ({ reaction: d.data().reaction }));
+    // reactions are one doc each, "{uid}_{type}" (older one-per-person docs from before don't count)
+    const reactionCount = reactionSnaps.docs.filter((d) => d.id.includes("_")).length;
 
-    const preview = buildPreview(call, (arenaSnap.data() as Arena | undefined)?.name ?? "", positions, users, thread);
+    const preview = buildPreview(call, (arenaSnap.data() as Arena | undefined)?.name ?? "", positions, users, reactionCount);
     if (preview) tx.set(previewRef, preview);
     else tx.delete(previewRef);
   });
 }
 
-// the call changed (made, settled, voided, taken down), someone picked a side, or the trash talk changed
+// the call changed (made, settled, voided, taken down), someone picked a side, or someone reacted
 export const previewOnCall = onDocumentWritten("predictions/{callId}", (event) => refreshPreview(event.params.callId));
 export const previewOnSide = onDocumentWritten("predictions/{callId}/positions/{uid}", (event) => refreshPreview(event.params.callId));
-export const previewOnTalk = onDocumentWritten("predictions/{callId}/comments/{commentId}", (event) =>
+export const previewOnReaction = onDocumentWritten("predictions/{callId}/reactions/{reactionId}", (event) =>
   refreshPreview(event.params.callId)
 );
 
@@ -514,6 +524,29 @@ function finishCall(
     tx.update(db.doc(`users/${uid}`), fields);
   }
   tx.update(ref, { ...callUpdate, resolvedAt: Date.now() });
+
+  // a real settle (not a refund) goes in the arena's chat, with how it went for everyone
+  if (counted && callUpdate.outcome) {
+    postToChat(tx, call.prediction.arenaId, {
+      kind: "settled",
+      uid: call.prediction.creatorId,
+      callId: ref.id,
+      outcome: callUpdate.outcome,
+      byVote: false,
+      results: settledLines(call.positions, payouts, call.users),
+    });
+  }
+}
+
+// one line per person on a settled card: did they call it, and how much their Glory moved
+function settledLines(positions: Position[], payouts: Payout[], users: Map<string, User>) {
+  return payouts.map((payout) => {
+    const user = users.get(payout.uid);
+    const position = positions.find((p) => p.uid === payout.uid);
+    // what really moved (the Glory floor can make a loss smaller than the payout says)
+    const moved = user && !payout.onSelf ? applyGlory(user.glory, payout.gloryChange) - user.glory : 0;
+    return { uid: payout.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!position?.onSelf };
+  });
 }
 
 function voidCall(tx: Transaction, ref: DocumentReference, call: LoadedCall, reason: VoidReason) {
@@ -646,6 +679,16 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
 
   const outcome: Side = prediction.outcome === "yes" ? "no" : "yes";
   tx.update(ref, { status: "resolved", outcome, votes, disputeResult: "flipped", resolvedAt: Date.now() });
+
+  // the chat hears the new result too
+  const results = call.positions.map((position) => {
+    const payout = payouts.find((p) => p.uid === position.uid)!;
+    const rank = updates.get(position.uid);
+    const before = call.users.get(position.uid);
+    const moved = !position.onSelf && rank && before ? Number(rank.glory) - before.glory : 0;
+    return { uid: position.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!position.onSelf };
+  });
+  postToChat(tx, prediction.arenaId, { kind: "settled", uid: creatorId, callId: ref.id, outcome, byVote: true, results });
 }
 
 // someone who picked a side says the result is wrong. starts a vote for the whole arena
@@ -671,6 +714,8 @@ export const disputeCall = onCall(async (request) => {
       return "finished";
     }
     tx.update(ref, { status: "disputed", disputedBy: uid, disputedAt: now, votes });
+    // everyone in the arena votes, so the chat gets a card to vote from
+    postToChat(tx, call.prediction.arenaId, { kind: "dispute", uid, callId: ref.id });
     return "disputed";
   });
 

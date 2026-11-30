@@ -76,7 +76,7 @@ export default function SharedCallInvite({
             </div>
             <div className="invite-call-foot">
               <span>
-                <strong>{plural(preview.reactions, "reaction")}</strong> · <strong>{plural(preview.comments, "comment")}</strong>
+                <strong>{plural(preview.reactions, "reaction")}</strong>
               </span>
             </div>
           </div>

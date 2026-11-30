@@ -238,7 +238,7 @@ function Arenas() {
         />
       )}
 
-      <TabBar />
+      <TabBar uid={authUser.uid} arenaIds={player?.arenaIds ?? []} />
     </main>
   );
 }

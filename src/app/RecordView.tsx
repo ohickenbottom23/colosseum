@@ -215,7 +215,7 @@ export default function RecordView({ uid }: { uid: string | null }) {
         </div>
       </BottomSheet>
 
-      <TabBar />
+      <TabBar uid={authUser.uid} arenaIds={player?.arenaIds ?? []} />
     </main>
   );
 }

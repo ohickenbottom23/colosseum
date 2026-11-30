@@ -1,4 +1,4 @@
-import { Comment, Position, Prediction, PublicPreview, User } from "./types";
+import { Position, Prediction, PublicPreview, User } from "./types";
 import { sideMultiplier } from "./ranks";
 import { picksCloseAt } from "./resolve";
 
@@ -17,14 +17,14 @@ function pickFace(p: Position, users: Map<string, Pick<User, "displayName" | "ph
 
 // the public preview of a call, for people who open a shared link before signing in.
 // only what the shared-link screen shows: each side's total but nobody's own stake, no creator,
-// no invite code, nothing anyone said.
+// no invite code, and how many reactions (not who or which).
 // null means it shouldn't have one: it's settled, voided, being disputed, or the subject took it down
 export function buildPreview(
   call: Prediction,
   arenaName: string,
   positions: Position[],
   users: Map<string, Pick<User, "displayName" | "photoURL">>,
-  thread: Pick<Comment, "reaction">[]
+  reactionCount: number
 ): PublicPreview | null {
   if (call.status !== "open" || !call.text) return null;
 
@@ -43,7 +43,6 @@ export function buildPreview(
     closesAt: picksCloseAt(call),
     yes: side("yes"),
     no: side("no"),
-    reactions: thread.filter((m) => m.reaction).length,
-    comments: thread.filter((m) => !m.reaction).length,
+    reactions: reactionCount,
   };
 }

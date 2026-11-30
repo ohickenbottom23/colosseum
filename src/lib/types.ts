@@ -1,3 +1,4 @@
+import { ReactionType } from "./reactions";
 // Firestore layout
 // users/{uid}
 // arenas/{arenaId}
@@ -105,19 +106,32 @@ export interface Payout {
   onSelf?: boolean; // a pick on a call about yourself. 0 Glory and it doesn't count toward your record
 }
 
-// trash talk. the one thing the app writes straight to Firestore, since it never touches
-// glory or tokens. the rules still check who you are and that you're in the arena
-export type ReactionType = "noshot" | "lockit" | "cap";
-
-// predictions/{id}/comments/{commentId}: one message in the thread. either a typed comment,
-// or a quick reaction (reaction set, text empty)
-export interface Comment {
-  id: string;
+// a reaction on a call or a chat message: predictions/{id}/reactions/{uid}_{type} or
+// arenas/{arenaId}/messages/{id}/reactions/{uid}_{type}. people add and remove only their own
+export interface Reaction {
   uid: string;
-  text: string;
-  reaction?: ReactionType;
+  type: ReactionType;
+}
+
+// arenas/{arenaId}/messages/{id}: the arena's chat. people send "text" messages. the cards
+// ("call" posted, "settled", "dispute" voting) are only ever written by Cloud Functions
+export interface SettledLine {
+  uid: string;
+  won: boolean;
+  glory: number; // how much their Glory moved (0 for a pick on yourself)
+  onSelf: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  kind: "text" | "call" | "settled" | "dispute";
+  uid: string; // who sent it, or who the card is about (who posted, settled, or disputed the call)
+  text?: string;
+  callId?: string;
+  outcome?: Side; // settled cards
+  byVote?: boolean; // a settled card from a dispute vote that changed the result
+  results?: SettledLine[]; // settled cards: everyone who picked a side
   createdAt: number; // millis, from the server's clock
-  edited: boolean;
 }
 
 // previews/{callId}: what anyone with a shared call link can see before signing in.
@@ -138,7 +152,6 @@ export interface PublicPreview {
   yes: { faces: PreviewFace[]; total: number; multiplier: number | null }; // total = tokens on that side
   no: { faces: PreviewFace[]; total: number; multiplier: number | null };
   reactions: number;
-  comments: number;
 }
 
 // profiles/{uid}: what anyone signed in can see about a player, even without sharing an arena.

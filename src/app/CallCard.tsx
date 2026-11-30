@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { callText, statusLine } from "@/format";
 import { picksCloseAt } from "@/lib/resolve";
-import { Comment, Position, Prediction } from "@/lib/types";
-import { reactionLabel } from "@/lib/trashTalk";
-import { CommentIcon } from "./ui/Icons";
+import { Position, Prediction } from "@/lib/types";
 import Avatar, { Face } from "./ui/Avatar";
 import AvatarStack from "./ui/AvatarStack";
 import { CallRing, SelfTag } from "./ui/SplitRing";
 import PersonLink from "./ui/PersonLink";
+import { CallReactions } from "./ui/Reactions";
 
 // a face for whatever the call is about: the person, or the label ("the weather") as an icon
 export function subjectFace(call: Prediction, faceFor: (uid: string) => Face): Face {
@@ -55,7 +54,7 @@ export default function CallCard({
   note,
   noteTone,
   now,
-  latest,
+  myUid,
   action,
 }: {
   call: Prediction;
@@ -66,7 +65,7 @@ export default function CallCard({
   note?: string; // an extra bold line, like "You picked NO"
   noteTone?: "win" | "loss"; // a settled result, colored for how it went
   now: number;
-  latest?: Comment | null; // the newest trash talk message on it
+  myUid: string; // for your own reactions
   action?: { label: string; href: string; quiet?: boolean }; // a button under the card ("Pick a side"), or a quiet link
 }) {
   const noteLine = note && <p className={noteTone ? `call-mine ${noteTone}` : "call-mine"}>{note}</p>;
@@ -95,13 +94,8 @@ export default function CallCard({
           </>
         )}
 
-        {/* trash talk at a glance: the newest message */}
-        {call.text && latest && (
-          <p className="call-latest">
-            <CommentIcon /> <strong>{nameOf(latest.uid).split(" ")[0]}</strong>{" "}
-            {latest.reaction ? <span className="talk-chip small">{reactionLabel(latest.reaction)}</span> : latest.text}
-          </p>
-        )}
+        {/* reactions on the call: tap one to add or take back yours */}
+        {call.text && <CallReactions callId={call.id} myUid={myUid} />}
 
         {(!action || action.quiet) && noteLine}
       </Link>

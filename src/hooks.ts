@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, signOut, User as AuthUser } from "firebase/auth";
-import { collection, collectionGroup, doc, limit, onSnapshot, orderBy, query, QueryDocumentSnapshot, where } from "firebase/firestore";
+import { collection, collectionGroup, doc, DocumentSnapshot, getDocs, limit, onSnapshot, orderBy, query, QueryDocumentSnapshot, startAfter, Timestamp, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { auth, db, functions } from "@/firebase";
-import { Announcement, Arena, BellNotification, Comment, GlorySnapshot, Position, Prediction, Profile, User } from "@/lib/types";
+import { Announcement, Arena, BellNotification, ChatMessage, GlorySnapshot, Position, Prediction, Profile, Reaction, User } from "@/lib/types";
 
 // errors that mean the saved sign-in is dead (the account is gone, or the session was revoked).
 // Firebase keeps the user "signed in" anyway, so every read fails until we sign out ourselves.
@@ -176,55 +176,6 @@ export function useSeenResults(uid: string | null) {
   return seen;
 }
 
-// a call's trash talk thread, oldest first: typed comments and quick reactions together
-function toComment(d: QueryDocumentSnapshot): Comment {
-  // a message you just posted doesn't have the server's time yet, so use a guess until it does
-  const data = d.data({ serverTimestamps: "estimate" });
-  return {
-    id: d.id,
-    uid: data.uid,
-    text: data.text,
-    reaction: data.reaction,
-    edited: data.edited,
-    createdAt: data.createdAt?.toMillis?.() ?? Date.now(),
-  };
-}
-
-export function useTrashTalk(callId: string | null) {
-  const [comments, setComments] = useState<Comment[]>([]);
-
-  useEffect(() => {
-    if (!callId) return;
-    return onSnapshot(
-      query(collection(db, "predictions", callId, "comments"), orderBy("createdAt", "asc")),
-      (snap) => setComments(snap.docs.map(toComment)),
-      () => setComments([])
-    );
-  }, [callId]);
-
-  return comments;
-}
-
-// the latest trash talk message on each call on home, by call id
-export function useLatestTalk(callIds: string[]) {
-  const [latest, setLatest] = useState<Record<string, Comment | null>>({});
-  const key = callIds.join(",");
-
-  useEffect(() => {
-    if (!key) return;
-    const stops = key.split(",").map((id) =>
-      onSnapshot(
-        query(collection(db, "predictions", id, "comments"), orderBy("createdAt", "desc"), limit(1)),
-        (snap) => setLatest((old) => ({ ...old, [id]: snap.empty ? null : toComment(snap.docs[0]) })),
-        () => {}
-      )
-    );
-    return () => stops.forEach((stop) => stop());
-  }, [key]);
-
-  return latest;
-}
-
 // ---------- Records ----------
 
 // someone's public profile: rank, Glory, and stats (anyone signed in can see it)
@@ -359,4 +310,117 @@ export function useBell(uid: string | null) {
 
   const unread = notifications.filter((n) => !n.read).length + announcements.filter((a) => a.at > readAt).length;
   return { notifications, announcements, readAt, unread };
+}
+
+// ---------- reactions ----------
+
+// the reactions on a call or a chat message, given the path to it
+// (["predictions", id] or ["arenas", arenaId, "messages", id])
+export function useReactions(path: string[]) {
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const key = path.join("/");
+
+  useEffect(() => {
+    if (!key) return;
+    return onSnapshot(
+      collection(db, key, "reactions"),
+      // one doc per person per reaction, "{uid}_{type}". older one-per-person docs don't count
+      (snap) => setReactions(snap.docs.filter((d) => d.id.includes("_")).map((d) => d.data() as Reaction)),
+      () => setReactions([])
+    );
+  }, [key]);
+
+  return reactions;
+}
+
+// ---------- chat ----------
+
+const PAGE = 50;
+
+function toMessage(d: QueryDocumentSnapshot): ChatMessage {
+  // a message you just sent doesn't have the server's time yet, so use a guess until it does
+  const data = d.data({ serverTimestamps: "estimate" });
+  return { ...(data as ChatMessage), id: d.id, kind: data.kind ?? "text", createdAt: data.createdAt?.toMillis?.() ?? Date.now() };
+}
+
+// an arena's chat, oldest first: the newest 50 live, plus older pages loaded as you scroll up
+export function useChat(arenaId: string | null) {
+  const [recent, setRecent] = useState<ChatMessage[]>([]);
+  const [older, setOlder] = useState<ChatMessage[]>([]);
+  const [oldestSnap, setOldestSnap] = useState<DocumentSnapshot | null>(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setRecent([]);
+    setOlder([]);
+    setOldestSnap(null);
+    setLoaded(false);
+    if (!arenaId) return;
+    return onSnapshot(
+      query(collection(db, "arenas", arenaId, "messages"), orderBy("createdAt", "desc"), limit(PAGE)),
+      (snap) => {
+        setRecent(snap.docs.map(toMessage).reverse());
+        // the oldest of the live page is where loading older ones starts (only set it once)
+        setOldestSnap((old) => old ?? snap.docs[snap.docs.length - 1] ?? null);
+        setHasOlder((old) => old || snap.docs.length === PAGE);
+        setLoaded(true);
+      },
+      () => setLoaded(true)
+    );
+  }, [arenaId]);
+
+  const loadOlder = useCallback(async () => {
+    if (!arenaId || !oldestSnap || !hasOlder) return;
+    const snap = await getDocs(
+      query(collection(db, "arenas", arenaId, "messages"), orderBy("createdAt", "desc"), startAfter(oldestSnap), limit(PAGE))
+    );
+    setOlder((old) => [...snap.docs.map(toMessage).reverse(), ...old]);
+    setOldestSnap(snap.docs[snap.docs.length - 1] ?? oldestSnap);
+    setHasOlder(snap.docs.length === PAGE);
+  }, [arenaId, oldestSnap, hasOlder]);
+
+  // the live page and older pages can overlap for a moment, so each message shows once
+  const seen = new Set<string>();
+  const messages = [...older, ...recent].filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)));
+  return { messages, loadOlder, hasOlder, loaded };
+}
+
+// how many chat messages from other people you haven't read yet, across your arenas.
+// "read" is when you last had that arena's chat open (users/{uid}/chatReads/{arenaId})
+export function useChatUnread(uid: string | null, arenaIds: string[]) {
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const key = arenaIds.join(",");
+
+  useEffect(() => {
+    if (!uid || !key) {
+      setCounts({});
+      return;
+    }
+    const stops: (() => void)[] = [];
+    for (const arenaId of key.split(",")) {
+      let stopMessages: (() => void) | null = null;
+      // when you last read this arena, then everything newer than that
+      const stopRead = onSnapshot(
+        doc(db, "users", uid, "chatReads", arenaId),
+        (snap) => {
+          stopMessages?.();
+          const readAt = (snap.data()?.readAt as Timestamp | undefined) ?? Timestamp.fromMillis(0);
+          stopMessages = onSnapshot(
+            query(collection(db, "arenas", arenaId, "messages"), where("createdAt", ">", readAt), orderBy("createdAt", "asc"), limit(100)),
+            (msgs) => setCounts((old) => ({ ...old, [arenaId]: msgs.docs.filter((d) => d.data().uid !== uid).length })),
+            () => {}
+          );
+        },
+        () => {}
+      );
+      stops.push(() => {
+        stopRead();
+        stopMessages?.();
+      });
+    }
+    return () => stops.forEach((stop) => stop());
+  }, [uid, key]);
+
+  return Object.values(counts).reduce((sum, n) => sum + n, 0);
 }

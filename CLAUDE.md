@@ -57,7 +57,7 @@ Arenas
 - Glory, rank, tokens, and records belong to the person, not the arena. Each arena's leaderboard ranks its members.
 - A shared call link (`/call/{id}?i={inviteCode}`) is also an invite: signing in from it joins the arena and lands on that call. `/join/{inviteCode}` is a plain arena invite.
 - Making and joining arenas happens in Cloud Functions (`createArena`, `joinArena`). A signed-out arena invite shows the arena through `previewInvite`, which needs the invite code.
-- A signed-out call link shows the call from its public preview, `previews/{callId}`: arena name, call text, the subject's first name and avatar (or the label), each side's faces (first names) and multiplier, and reaction and comment counts. Nothing else: no stakes, creator, invite code, or what anyone said. Cloud Functions (`previewOnCall`, `previewOnSide`, `previewOnTalk`) rebuild it whenever the call, its sides, or its trash talk change, and remove it once the call isn't open (settled, disputed, voided, or taken down). Anyone can read one by id, nobody can list them, and the call itself stays members-only.
+- A signed-out call link shows the call from its public preview, `previews/{callId}`: arena name, call text, the subject's first name and avatar (or the label), each side's faces (first names), total and multiplier, and how many reactions. Nothing else: no stakes, creator, invite code, or what anyone said. Cloud Functions (`previewOnCall`, `previewOnSide`, `previewOnReaction`) rebuild it whenever the call, its sides, or its reactions change, and remove it once the call isn't open (settled, disputed, voided, or taken down). Anyone can read one by id, nobody can list them, and the call itself stays members-only.
 - Anyone can leave (`leaveArena`). Only the owner (who made it) can remove people (`removeMember`), and removed people can't rejoin with the invite link (`removedIds`). If the owner leaves, whoever's been in longest becomes owner.
 - When someone leaves or is removed, open calls in that arena they made, or that are about them, are voided with everyone refunded (`member_left`, no missed resolve). Calls about them also get their text wiped. Their picks on other people's calls stay and settle normally.
 
@@ -98,10 +98,17 @@ Result moment
 - The first time someone opens the app after a call they were in settles, home sends them to the full result screen (`/result/{id}`): Called it or Not this time, Glory change, rank bar moving up or down, who was right and who missed, Share to the group chat.
 - The settled call page shows a smaller version of the same (`ResultSummary`), and Recent results cards have a "View result" link back to the full screen.
 
-Trash talk
-- One thread per call (`predictions/{id}/comments`), only for arena members. Typed comments (up to 200 characters), plus quick reactions (No shot, Lock it, Cap) posted into the same thread as bold chips. No counts.
-- You can't post the same quick reaction twice in a row (checked in the app; the rules can't see the latest message). The same quick reaction from different people in a row merges into one line ("Riley, Ava and 2 others: No shot").
-- You can delete your own messages and edit your own typed comments. Home cards show the latest message.
+Chat
+- One live group chat per arena (`arenas/{arenaId}/messages`). Only members read or send, enforced in the rules. People send text (up to 500 characters) as themselves, and can delete their own with a long press or right click. Nobody edits.
+- The Chat tab: a garnet header (arena switcher, "Maya, Jake, Sam and you", member faces), a white message area (others' bubbles #F2ECE4 with face and name, mine garnet on the right, day labels), and a white input bar with a gold send button. The newest 50 load live, older ones load 50 at a time when you scroll up.
+- The Chat tab shows an unread count: messages from other people newer than when you last had that arena's chat open (`users/{uid}/chatReads/{arenaId}`, only you write yours).
+- The app posts three kinds of cards, only ever from Cloud Functions (people can't write them): a call was posted (gold border, ring, picks close, big YES / NO that open the pick), a call settled (the result, who settled it or "Changed by a vote", and "Riley called it +30 GLORY" / "Sam missed −5" for everyone who picked), and a dispute to vote on (vote YES / NO right from the card, with a confirm). Refunds post nothing.
+
+Reactions
+- The set, in order: ❤️ 😭 😂 🔥 💀 🧢 👀 No shot, Lock it, Cap (`src/lib/reactions.ts`). On calls (call page, home cards, the Waiting on results sheet) and on every chat message and card.
+- One doc per person per reaction (`{uid}_{type}`) under the call or message's `reactions`. Anyone in the arena can add more than one kind. The rules only let you add or remove your own, from that set.
+- Chips with counts under the thing, yours outlined in gold. Tapping a chip toggles yours. + (or a long press on a chat message) pops up the set in a white rounded bar (150ms scale and fade, off under reduced motion).
+- There's no trash talk thread anymore: reactions are the only commentary on a call, and conversation happens in Chat. The old comments stay in the database, closed to new writes and not shown.
 
 Multipliers
 - A side's multiplier = the whole pot / total staked on that side. When previewing a pick, include the player's own stake in both.
@@ -118,7 +125,7 @@ Friends will try to cheat. Clients must never write glory, tokens, wins, calls, 
 - Firestore rules block clients from editing those fields
 - Membership lives in two places that change together, only in Cloud Functions: `arenas/{id}.memberIds` and `users/{uid}.arenaIds`. The rules check `arenaIds` on your own user doc.
 - Players: you can read your own record and the records of people who share an arena with you, nobody else's. The app asks for exactly those (`usePlayers`: `arenaIds array-contains-any` your arenas), since the rules turn down any wider query.
-- Firestore rules: only members of a call's arena can read the call, its sides, and its trash talk. Queries must filter by `arenaId` (home uses `arenaId in [your arenas]`), or the rules turn them down.
+- Firestore rules: only members of a call's arena can read the call, its sides, and its reactions. Only an arena's members can read or send in its chat. Queries must filter by `arenaId` (home uses `arenaId in [your arenas]`), or the rules turn them down.
 - `npm run test:rules` and `npm run test:functions` run against the emulators. Add cases there when touching rules or functions.
 
 ## V1 scope
@@ -141,7 +148,7 @@ Colors (CSS variables in `src/app/globals.css`, use the variables, not raw hex)
 - Garnet #73000A page background, deep garnet #5A0008 for panels and the nav, panel border #8A2A2F
 - Cream #F7F0E3 for cards, ink #2A0A0C for card text, muted #6B4E4A for quiet card text
 - Quiet text on the garnet background is #E6CFC9. Never the dark gray there, it disappears.
-- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the share toggle when on, the active tab's bar, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
+- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the share toggle when on, the active tab's bar, the chat's send button, the border on a call card in chat, the outline on your own reactions, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
 - Wins and losses look different. On cream cards, wins are green #2E7D32 and losses garnet #73000A. On garnet, wins are gold and losses #E6CFC9. Keep the + and − signs and the words "Called it" / "Missed".
 - Disabled buttons are an outline, never a faded fill.
 - The "?" avatar for calls about a thing is a warm #8C6A2E circle.
@@ -159,6 +166,8 @@ Pieces (in `src/app/ui/`, reuse these instead of rebuilding them)
 - `SplitRing`: YES vs NO as a ring (YES #5B8FC7, NO #F2A65A, a small gap between), the pot in the middle with "POT" under it, and a legend row per side: dot, YES/NO, "4 people · 80", and the multiplier. About 76px on cards, 150px on the call page. `CallRing` builds it from a call's picks, and `SelfTag` is the "On yourself" tag
 - `RankShield`: shield with a Roman numeral, dashed when on the line
 - `RankBar`: 5 segments, one per rank, the next one filling up
+- `Reactions` / `CallReactions`: the reaction chips and the pop-up set
+- `BottomSheet`: a panel that slides up (the Waiting on results sheet, Settings, the bell)
 
 Motion (CSS only, no animation library)
 - The ring slides (300ms) when someone picks, the rank bar fills (500ms) when Glory changes, the shield flips (600ms) on a rank up

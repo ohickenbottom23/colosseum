@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { Comment, Position, Prediction, User } from "./types";
+import { Position, Prediction, User } from "./types";
 import {
   stakeFactor,
   contrarianScore,
@@ -28,7 +28,8 @@ import {
 } from "./resolve";
 import { deadlineFromPreset, validateNewCall, NewCall, closeTimeFor, validateCloseTime } from "./calls";
 import { validateArenaName, isMember, canJoinArena, canMakeArena, canLeaveArena, canRemoveMember, ownerAfterLeaving, defaultArena } from "./arenas";
-import { REACTIONS, validateComment, isReactionType, canQuickReact, talkLines, lineUids, joinNames } from "./trashTalk";
+import { REACTIONS, isReactionType, reactionId, reactionChips } from "./reactions";
+import { validateMessage, dayLabel, joinNames, memberLine } from "./chat";
 import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAfterFlip, redoResult } from "./disputes";
 import { playerAfter } from "./resolve";
 import { buildPreview } from "./previews";
@@ -652,63 +653,6 @@ describe("multipliers", () => {
   });
 });
 
-describe("trash talk", () => {
-  // a message in the thread: a typed comment, or a quick reaction
-  let t = 0;
-  const said = (uid: string, text: string): Comment => ({ id: `m${++t}`, uid, text, createdAt: t, edited: false });
-  const reacted = (uid: string, reaction: "noshot" | "lockit" | "cap"): Comment => ({ ...said(uid, ""), reaction });
-
-  it("has the three quick reactions", () => {
-    expect(REACTIONS.map((r) => r.label)).toEqual(["No shot", "Lock it", "Cap"]);
-    expect(isReactionType("cap")).toBe(true);
-    expect(isReactionType("fire")).toBe(false);
-  });
-
-  it("you can't post the same quick reaction twice in a row", () => {
-    const thread = [said("ava", "he's never making it"), reacted("riley", "noshot")];
-    expect(canQuickReact(thread, "riley", "noshot")).toBe("You already said No shot");
-    expect(canQuickReact(thread, "riley", "cap")).toBeNull(); // a different one is fine
-    expect(canQuickReact(thread, "ava", "noshot")).toBeNull(); // someone else can join in
-    // riley's still in the run after ava joins it
-    expect(canQuickReact([...thread, reacted("ava", "noshot")], "riley", "noshot")).toBe("You already said No shot");
-    // once someone says something else, it's a new run
-    expect(canQuickReact([...thread, said("sam", "lol")], "riley", "noshot")).toBeNull();
-  });
-
-  it("the same quick reaction from different people in a row merges into one line", () => {
-    const thread = [
-      reacted("riley", "noshot"),
-      reacted("ava", "noshot"),
-      reacted("sam", "noshot"),
-      said("jake", "watch me"),
-      reacted("jake", "lockit"),
-      reacted("riley", "noshot"),
-    ];
-    const lines = talkLines(thread);
-    expect(lines.map((l) => l.kind)).toEqual(["reaction", "comment", "reaction", "reaction"]);
-    expect(lines[0].kind === "reaction" && lineUids(lines[0].messages)).toEqual(["riley", "ava", "sam"]);
-    expect(lines[2].kind === "reaction" && lines[2].type).toBe("lockit");
-  });
-
-  it("names on a merged line", () => {
-    expect(joinNames(["Riley"])).toBe("Riley");
-    expect(joinNames(["Riley", "Ava"])).toBe("Riley and Ava");
-    expect(joinNames(["Riley", "Ava", "Sam"])).toBe("Riley, Ava and Sam");
-    expect(joinNames(["Riley", "Ava", "Sam", "Jake"])).toBe("Riley, Ava and 2 others");
-    // someone in a merged line twice (after a message between them got deleted) only shows once
-    expect(lineUids([reacted("riley", "cap"), reacted("riley", "cap")])).toEqual(["riley"]);
-  });
-
-  it("comments need some text, up to 200 characters", () => {
-    expect(validateComment("he hasn't seen an 8am since September")).toBeNull();
-    expect(validateComment("   ")).toBe("Write something first");
-    expect(validateComment("x".repeat(200))).toBeNull();
-    expect(validateComment("x".repeat(201))).toBe("Keep it under 200 characters");
-    // spaces around it don't count
-    expect(validateComment("  " + "x".repeat(200) + "  ")).toBeNull();
-  });
-});
-
 describe("leaving and removing", () => {
   const arena = { ownerId: "maya", memberIds: ["maya", "jake", "sam"] };
 
@@ -907,10 +851,9 @@ describe("public previews of shared calls", () => {
     ["maya", { displayName: "Maya Lee", photoURL: null }],
     ["jake", { displayName: "Jake Kim", photoURL: null }],
   ]);
-  const thread = [{ reaction: "cap" as const }, {}, {}];
 
-  it("has the arena, the call, first names and faces, multipliers, and talk counts", () => {
-    expect(buildPreview(open, "Third Floor", positions, users, thread)).toEqual({
+  it("has the arena, the call, first names and faces, multipliers, and how many reactions", () => {
+    expect(buildPreview(open, "Third Floor", positions, users, 3)).toEqual({
       arenaName: "Third Floor",
       text: "Owen hits the gym 4 times this week",
       subject: { uid: "owen", name: "Owen", photoURL: "https://photo/owen" },
@@ -918,13 +861,12 @@ describe("public previews of shared calls", () => {
       closesAt: 5 * DAY, // halfway, since this call was made before close times were a choice
       yes: { faces: [{ uid: "maya", name: "Maya", photoURL: null }], total: 10, multiplier: 1.5 },
       no: { faces: [{ uid: "jake", name: "Jake", photoURL: null }], total: 5, multiplier: 3 },
-      reactions: 1,
-      comments: 2,
+      reactions: 3,
     });
   });
 
   it("never has stakes, the creator, or anything anyone said", () => {
-    const preview = JSON.stringify(buildPreview(open, "Third Floor", positions, users, thread));
+    const preview = JSON.stringify(buildPreview(open, "Third Floor", positions, users, 3));
     expect(preview).not.toContain("stake");
     expect(preview).not.toContain("creator");
     expect(preview).not.toContain("Lee"); // first names only
@@ -932,14 +874,14 @@ describe("public previews of shared calls", () => {
 
   it("a call about a thing shows the label instead of a person", () => {
     const weather = { ...open, subjectId: null, subjectLabel: "the weather" };
-    expect(buildPreview(weather, "Third Floor", [], users, [])).toMatchObject({ subject: null, subjectLabel: "the weather" });
+    expect(buildPreview(weather, "Third Floor", [], users, 0)).toMatchObject({ subject: null, subjectLabel: "the weather" });
   });
 
   it("only open calls get one, not settled, disputed, voided, or taken down", () => {
-    expect(buildPreview({ ...open, status: "resolved", outcome: "yes" }, "Third Floor", positions, users, [])).toBeNull();
-    expect(buildPreview({ ...open, status: "disputed" }, "Third Floor", positions, users, [])).toBeNull();
-    expect(buildPreview({ ...open, status: "void" }, "Third Floor", positions, users, [])).toBeNull();
-    expect(buildPreview({ ...open, text: "" }, "Third Floor", positions, users, [])).toBeNull();
+    expect(buildPreview({ ...open, status: "resolved", outcome: "yes" }, "Third Floor", positions, users, 0)).toBeNull();
+    expect(buildPreview({ ...open, status: "disputed" }, "Third Floor", positions, users, 0)).toBeNull();
+    expect(buildPreview({ ...open, status: "void" }, "Third Floor", positions, users, 0)).toBeNull();
+    expect(buildPreview({ ...open, text: "" }, "Third Floor", positions, users, 0)).toBeNull();
   });
 });
 
@@ -1002,7 +944,7 @@ describe("picking a side on a call about yourself", () => {
   it("shows on the public preview so people can see which side they took", () => {
     const users = new Map([["owen", { displayName: "Owen Park", photoURL: null }]]);
     const call = makePrediction({ text: "Owen goes to the gym", subjectId: "owen" });
-    const preview = buildPreview(call, "Third Floor", [self], users, [])!;
+    const preview = buildPreview(call, "Third Floor", [self], users, 0)!;
     expect(preview.no.faces).toEqual([{ uid: "owen", name: "Owen", photoURL: null, onSelf: true }]);
   });
 });
@@ -1111,5 +1053,57 @@ describe("results keep the side's multiplier", () => {
     const payouts = settle([pos("a", "yes", 20), pos("b", "no", 25)], "no");
     expect(payouts.find((p) => p.uid === "a")!.multiplier).toBeCloseTo(45 / 20);
     expect(payouts.find((p) => p.uid === "b")!.multiplier).toBeCloseTo(45 / 25);
+  });
+});
+
+describe("reactions", () => {
+  it("has the set, in order", () => {
+    expect(REACTIONS.map((r) => r.label)).toEqual(["❤️", "😭", "😂", "🔥", "💀", "🧢", "👀", "No shot", "Lock it", "Cap"]);
+    expect(isReactionType("fire")).toBe(true);
+    expect(isReactionType("poop")).toBe(false);
+  });
+
+  it("one doc per person per reaction, so the rules know whose it is", () => {
+    expect(reactionId("maya", "fire")).toBe("maya_fire");
+  });
+
+  it("chips: counts in the set's order, only ones someone used, and which are yours", () => {
+    const reactions = [
+      { uid: "maya", type: "cap" },
+      { uid: "jake", type: "fire" },
+      { uid: "riley", type: "fire" },
+    ];
+    expect(reactionChips(reactions, "riley")).toEqual([
+      { type: "fire", label: "🔥", count: 2, mine: true },
+      { type: "cap", label: "Cap", count: 1, mine: false },
+    ]);
+  });
+});
+
+describe("chat", () => {
+  it("messages need some text, up to 500 characters", () => {
+    expect(validateMessage("who's coming to the game")).toBeNull();
+    expect(validateMessage("   ")).toBe("Write something first");
+    expect(validateMessage("x".repeat(500))).toBeNull();
+    expect(validateMessage("x".repeat(501))).toBe("Keep it under 500 characters");
+  });
+
+  it("day labels", () => {
+    const now = new Date(2026, 10, 30, 15, 0).getTime();
+    expect(dayLabel(new Date(2026, 10, 30, 9, 0).getTime(), now)).toBe("TODAY");
+    expect(dayLabel(new Date(2026, 10, 29, 23, 0).getTime(), now)).toBe("YESTERDAY");
+    expect(dayLabel(new Date(2026, 10, 26, 12, 0).getTime(), now)).toBe("THU, NOV 26");
+  });
+
+  it("who's in the chat, you last", () => {
+    expect(memberLine(["Maya", "Jake", "Sam"])).toBe("Maya, Jake, Sam and you");
+    expect(memberLine([])).toBe("Just you");
+    expect(memberLine(["A", "B", "C", "D", "E"])).toBe("A, B, C, 2 others and you");
+  });
+
+  it("joins names", () => {
+    expect(joinNames(["Riley"])).toBe("Riley");
+    expect(joinNames(["Riley", "Ava"])).toBe("Riley and Ava");
+    expect(joinNames(["Riley", "Ava", "Sam", "Jake"])).toBe("Riley, Ava and 2 others");
   });
 });

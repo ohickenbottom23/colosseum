@@ -180,7 +180,7 @@ describe("public previews of shared calls", { timeout: 60000 }, () => {
     await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 5 });
     const preview = await waitFor(() => previewOf(callId), (p) => !!p && facesOn(p, "no").length === 1);
 
-    expect(fieldNames(preview)).toEqual(["arenaName", "closesAt", "comments", "no", "reactions", "subject", "subjectLabel", "text", "yes"]);
+    expect(fieldNames(preview)).toEqual(["arenaName", "closesAt", "no", "reactions", "subject", "subjectLabel", "text", "yes"]);
     expect(preview.fields.arenaName.stringValue).toBe("Third Floor");
     expect(preview.fields.text.stringValue).toBe("It snows this weekend");
     expect(facesOn(preview, "yes")).toEqual(["Maya"]);
@@ -191,17 +191,16 @@ describe("public previews of shared calls", { timeout: 60000 }, () => {
     expect(JSON.stringify(preview)).not.toContain("stake");
   });
 
-  it("counts reactions and comments without saying what anyone said", async () => {
-    const { callId, jake } = await setUp();
+  it("counts reactions without saying who or which", async () => {
+    const { callId, jake, maya } = await setUp();
     const write = (path: string, fields: object) =>
       fetch(`${FIRESTORE}/${path}`, { method: "PATCH", headers: ADMIN, body: JSON.stringify({ fields }) });
-    await write(`predictions/${callId}/comments/r1`, { uid: { stringValue: jake.uid }, text: { stringValue: "" }, reaction: { stringValue: "cap" } });
-    await write(`predictions/${callId}/comments/c1`, { uid: { stringValue: jake.uid }, text: { stringValue: "secret trash talk" } });
+    await write(`predictions/${callId}/reactions/${jake.uid}_fire`, { uid: { stringValue: jake.uid }, type: { stringValue: "fire" } });
+    await write(`predictions/${callId}/reactions/${maya.uid}_cap`, { uid: { stringValue: maya.uid }, type: { stringValue: "cap" } });
 
-    const preview = await waitFor(() => previewOf(callId), (p) => !!p && p.fields.comments.integerValue === "1" && p.fields.reactions.integerValue === "1");
-    expect(preview.fields.reactions.integerValue).toBe("1");
-    expect(preview.fields.comments.integerValue).toBe("1");
-    expect(JSON.stringify(preview)).not.toContain("secret trash talk");
+    const preview = await waitFor(() => previewOf(callId), (p) => !!p && p.fields.reactions.integerValue === "2");
+    expect(preview.fields.reactions.integerValue).toBe("2");
+    expect(JSON.stringify(preview)).not.toContain(jake.uid + "_");
   });
 
   it("goes away once the call is settled", async () => {
@@ -816,5 +815,35 @@ describe("renaming an arena", { timeout: 60000 }, () => {
     expect(await callFunction("renameArena", maya.token, { arenaId, name: "Fourth Floor" })).toEqual({ result: { ok: true } });
     expect((await readDoc(`arenas/${arenaId}`)).fields.name.stringValue).toBe("Fourth Floor");
     expect((await readDoc(`previews/${callId}`)).fields.arenaName.stringValue).toBe("Fourth Floor");
+  });
+});
+
+describe("the app's posts in the arena chat", { timeout: 60000 }, () => {
+  const chat = (arenaId: string) => listDocs(`arenas/${arenaId}/messages`);
+
+  it("posting a call puts a card in the chat", async () => {
+    const { arenaId, maya, callId } = await setUp();
+    const cards = await chat(arenaId);
+    expect(cards).toContainEqual(expect.objectContaining({ kind: "call", uid: maya.uid, callId }));
+  });
+
+  it("settling puts a card with everyone's result in the chat", async () => {
+    const ctx = await setUp();
+    const callId = await playOne(ctx, 20, "no"); // maya YES 10, jake NO 20
+    const settled = (await chat(ctx.arenaId)).find((m) => m.kind === "settled" && m.callId === callId)!;
+    expect(settled.outcome).toBe("no");
+    expect(settled.byVote).toBe(false);
+    const results = (settled.results as { values: { mapValue: { fields: Record<string, Record<string, unknown>> } }[] }).values.map((r) => r.mapValue.fields);
+    const jake = results.find((r) => r.uid.stringValue === ctx.jake.uid)!;
+    const maya = results.find((r) => r.uid.stringValue === ctx.maya.uid)!;
+    expect(jake.won.booleanValue).toBe(true);
+    expect(Number(jake.glory.doubleValue ?? jake.glory.integerValue)).toBeGreaterThan(0);
+    expect(maya.won.booleanValue).toBe(false);
+  });
+
+  it("a dispute puts a voting card in the chat", async () => {
+    const { jake, callId, arenaId } = await settledThreeWay();
+    await callFunction("disputeCall", jake.token, { predictionId: callId });
+    expect(await chat(arenaId)).toContainEqual(expect.objectContaining({ kind: "dispute", uid: jake.uid, callId }));
   });
 });

@@ -294,101 +294,107 @@ describe("positions", () => {
   });
 });
 
-describe("trash talk", () => {
-  // what the app sends: who, what, and the server's clock. a quick reaction is a message with no text
-  const reaction = (uid: string, type: string) => ({ uid, text: "", reaction: type, createdAt: serverTimestamp(), edited: false });
-  const comment = (uid: string, text: string) => ({ uid, text, createdAt: serverTimestamp(), edited: false });
+describe("reactions on calls", () => {
+  const reaction = (uid: string, type: string) => ({ uid, type, createdAt: serverTimestamp() });
 
   beforeEach(async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
-      await setDoc(doc(db, "predictions/p1/comments/r1"), { uid: "jake", text: "", reaction: "cap", createdAt: new Date(), edited: false });
-      await setDoc(doc(db, "predictions/p1/comments/c1"), { uid: "jake", text: "screenshot this", createdAt: new Date(), edited: false });
+      await setDoc(doc(db, "predictions/p1/reactions/jake_fire"), { uid: "jake", type: "fire", createdAt: new Date() });
       // a call the person it was about took down (the text gets wiped)
       await setDoc(doc(db, "predictions/gone"), { text: "", creatorId: "maya", status: "void", arenaId: "third" });
     });
   });
 
-  it("members can post quick reactions in the thread and delete their own", async () => {
-    await assertSucceeds(setDoc(doc(as("maya"), "predictions/p1/comments/r2"), reaction("maya", "noshot")));
-    await assertSucceeds(deleteDoc(doc(as("maya"), "predictions/p1/comments/r2")));
-    await assertFails(deleteDoc(doc(as("maya"), "predictions/p1/comments/r1")));
-    await assertSucceeds(deleteDoc(doc(as("jake"), "predictions/p1/comments/r1")));
+  it("members can add and remove their own, one of each", async () => {
+    await assertSucceeds(setDoc(doc(as("maya"), "predictions/p1/reactions/maya_fire"), reaction("maya", "fire")));
+    await assertSucceeds(setDoc(doc(as("maya"), "predictions/p1/reactions/maya_noshot"), reaction("maya", "noshot")));
+    await assertSucceeds(deleteDoc(doc(as("maya"), "predictions/p1/reactions/maya_fire")));
+    await assertSucceeds(getDocs(collection(as("maya"), "predictions/p1/reactions")));
   });
 
-  // exactly what TrashTalk.tsx sends when you tap a quick reaction: a new message with an auto id
-  it("tapping a quick reaction on an open call posts it to the thread", async () => {
-    const thread = collection(as("maya"), "predictions/p1/comments");
-    for (const type of ["noshot", "lockit", "cap"]) {
-      await assertSucceeds(addDoc(thread, { uid: "maya", text: "", reaction: type, createdAt: serverTimestamp(), edited: false }));
-    }
-    // the old shape (one reaction per person, "type" instead of "reaction") doesn't go through
-    await assertFails(addDoc(thread, { uid: "maya", type: "lockit", createdAt: serverTimestamp() }));
+  it("nobody can add or remove someone else's", async () => {
+    await assertFails(setDoc(doc(as("maya"), "predictions/p1/reactions/jake_cap"), reaction("jake", "cap")));
+    await assertFails(setDoc(doc(as("maya"), "predictions/p1/reactions/maya_cap"), reaction("jake", "cap")));
+    await assertFails(deleteDoc(doc(as("maya"), "predictions/p1/reactions/jake_fire")));
   });
 
-  it("members can see the thread", async () => {
-    await assertSucceeds(getDocs(collection(as("maya"), "predictions/p1/comments")));
+  it("only the set, saved under the right id, with nothing extra", async () => {
+    await assertFails(setDoc(doc(as("maya"), "predictions/p1/reactions/maya_poop"), reaction("maya", "poop")));
+    await assertFails(setDoc(doc(as("maya"), "predictions/p1/reactions/maya_fire"), reaction("maya", "skull")));
+    await assertFails(setDoc(doc(as("maya"), "predictions/p1/reactions/maya_fire"), { ...reaction("maya", "fire"), glory: 999 }));
+    await assertFails(setDoc(doc(as("maya"), "predictions/p1/reactions/maya_fire"), { uid: "maya", type: "fire", createdAt: new Date(2000, 0, 1) }));
   });
 
-  it("people outside the arena can't see or add to it", async () => {
-    await assertFails(getDocs(collection(as("sam"), "predictions/p1/comments")));
-    await assertFails(setDoc(doc(as("sam"), "predictions/p1/comments/r2"), reaction("sam", "cap")));
-    await assertFails(setDoc(doc(as("sam"), "predictions/p1/comments/c2"), comment("sam", "hi")));
-    await assertFails(getDocs(collection(signedOut(), "predictions/p1/comments")));
+  it("people outside the arena can't see or add any", async () => {
+    await assertFails(getDocs(collection(as("sam"), "predictions/p1/reactions")));
+    await assertFails(setDoc(doc(as("sam"), "predictions/p1/reactions/sam_fire"), reaction("sam", "fire")));
   });
 
-  it("you can't react as someone else", async () => {
-    await assertFails(setDoc(doc(as("maya"), "predictions/p1/comments/r2"), reaction("jake", "noshot")));
+  it("nobody can react on a call the subject took down", async () => {
+    await assertFails(setDoc(doc(as("maya"), "predictions/gone/reactions/maya_fire"), reaction("maya", "fire")));
   });
 
-  it("only the three quick reactions, with no text and nothing extra on them", async () => {
-    await assertFails(setDoc(doc(as("maya"), "predictions/p1/comments/r2"), reaction("maya", "fire")));
-    await assertFails(setDoc(doc(as("maya"), "predictions/p1/comments/r2"), { ...reaction("maya", "cap"), text: "and more" }));
-    await assertFails(setDoc(doc(as("maya"), "predictions/p1/comments/r2"), { ...reaction("maya", "cap"), glory: 999 }));
+  it("the old trash talk thread is closed to anything new", async () => {
+    await assertFails(setDoc(doc(as("maya"), "predictions/p1/comments/c9"), { uid: "maya", text: "hi", createdAt: serverTimestamp(), edited: false }));
+  });
+});
+
+describe("arena chat", () => {
+  const message = (uid: string, text: string) => ({ kind: "text", uid, text, createdAt: serverTimestamp() });
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "arenas/third/messages/m1"), { kind: "text", uid: "jake", text: "who's in", createdAt: new Date() });
+      await setDoc(doc(db, "arenas/third/messages/card1"), { kind: "call", uid: "maya", callId: "p1", createdAt: new Date() });
+    });
   });
 
-  it("a quick reaction can't be edited into something else", async () => {
-    await assertFails(updateDoc(doc(as("jake"), "predictions/p1/comments/r1"), { text: "sneaky edit", edited: true }));
+  it("members can read and send, as themselves", async () => {
+    await assertSucceeds(getDocs(collection(as("maya"), "arenas/third/messages")));
+    await assertSucceeds(addDoc(collection(as("maya"), "arenas/third/messages"), message("maya", "me")));
+    await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), message("jake", "I'm Jake")));
   });
 
-  it("the old one-reaction-per-person spot is closed", async () => {
-    await assertFails(setDoc(doc(as("maya"), "predictions/p1/reactions/maya"), { uid: "maya", type: "cap", createdAt: serverTimestamp() }));
+  it("people outside the arena can't read or send", async () => {
+    await assertFails(getDocs(collection(as("sam"), "arenas/third/messages")));
+    await assertFails(addDoc(collection(as("sam"), "arenas/third/messages"), message("sam", "let me in")));
+    await assertFails(getDocs(collection(signedOut(), "arenas/third/messages")));
   });
 
-  it("you can't backdate a reaction or comment", async () => {
-    await assertFails(setDoc(doc(as("maya"), "predictions/p1/comments/r2"), { ...reaction("maya", "cap"), createdAt: new Date(2000, 0, 1) }));
-    await assertFails(
-      setDoc(doc(as("maya"), "predictions/p1/comments/c2"), { uid: "maya", text: "hi", createdAt: new Date(2000, 0, 1), edited: false })
-    );
+  it("a message is 1 to 500 characters, at the server's time", async () => {
+    await assertSucceeds(addDoc(collection(as("maya"), "arenas/third/messages"), message("maya", "x".repeat(500))));
+    await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), message("maya", "x".repeat(501))));
+    await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), message("maya", "")));
+    await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), { kind: "text", uid: "maya", text: "hi", createdAt: new Date(2000, 0, 1) }));
   });
 
-  it("comments have to be 1 to 200 characters", async () => {
-    await assertSucceeds(setDoc(doc(as("maya"), "predictions/p1/comments/c2"), comment("maya", "he hasn't seen an 8am since September")));
-    await assertSucceeds(setDoc(doc(as("maya"), "predictions/p1/comments/c3"), comment("maya", "x".repeat(200))));
-    await assertFails(setDoc(doc(as("maya"), "predictions/p1/comments/c4"), comment("maya", "x".repeat(201))));
-    await assertFails(setDoc(doc(as("maya"), "predictions/p1/comments/c5"), comment("maya", "")));
+  it("nobody can post the app's cards themselves", async () => {
+    await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), { kind: "settled", uid: "maya", callId: "p1", createdAt: serverTimestamp() }));
+    await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), { ...message("maya", "hi"), callId: "p1" }));
   });
 
-  it("you can't comment as someone else", async () => {
-    await assertFails(setDoc(doc(as("maya"), "predictions/p1/comments/c2"), comment("jake", "I'm Jake")));
+  it("you can delete your own messages, not someone else's or a card, and nobody edits", async () => {
+    await assertFails(deleteDoc(doc(as("maya"), "arenas/third/messages/m1")));
+    await assertFails(deleteDoc(doc(as("maya"), "arenas/third/messages/card1")));
+    await assertFails(updateDoc(doc(as("jake"), "arenas/third/messages/m1"), { text: "edited" }));
+    await assertSucceeds(deleteDoc(doc(as("jake"), "arenas/third/messages/m1")));
   });
 
-  it("you can edit and delete your own comment, nobody else's", async () => {
-    await assertSucceeds(updateDoc(doc(as("jake"), "predictions/p1/comments/c1"), { text: "screenshot this. I'm locked in", edited: true }));
-    await assertFails(updateDoc(doc(as("maya"), "predictions/p1/comments/c1"), { text: "Jake is wrong", edited: true }));
-    await assertFails(deleteDoc(doc(as("maya"), "predictions/p1/comments/c1")));
-    await assertSucceeds(deleteDoc(doc(as("jake"), "predictions/p1/comments/c1")));
+  it("reactions on messages: members, your own only", async () => {
+    const r = { uid: "maya", type: "laugh", createdAt: serverTimestamp() };
+    await assertSucceeds(setDoc(doc(as("maya"), "arenas/third/messages/m1/reactions/maya_laugh"), r));
+    await assertFails(setDoc(doc(as("maya"), "arenas/third/messages/m1/reactions/jake_laugh"), { ...r, uid: "jake" }));
+    await assertFails(setDoc(doc(as("sam"), "arenas/third/messages/m1/reactions/sam_laugh"), { ...r, uid: "sam" }));
+    await assertSucceeds(deleteDoc(doc(as("maya"), "arenas/third/messages/m1/reactions/maya_laugh")));
   });
 
-  it("editing can only change the text, and not past 200 characters", async () => {
-    await assertFails(updateDoc(doc(as("jake"), "predictions/p1/comments/c1"), { uid: "maya", edited: true }));
-    await assertFails(updateDoc(doc(as("jake"), "predictions/p1/comments/c1"), { text: "x".repeat(201), edited: true }));
-    await assertFails(updateDoc(doc(as("jake"), "predictions/p1/comments/c1"), { createdAt: new Date(), edited: true }));
-  });
-
-  it("nobody can react or comment on a call the subject took down", async () => {
-    await assertFails(setDoc(doc(as("maya"), "predictions/gone/comments/r1"), reaction("maya", "cap")));
-    await assertFails(setDoc(doc(as("maya"), "predictions/gone/comments/c1"), comment("maya", "lol")));
+  it("you can save when you last read an arena's chat, only yours", async () => {
+    await assertSucceeds(setDoc(doc(as("maya"), "users/maya/chatReads/third"), { readAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(as("maya"), "users/maya/chatReads/third"), { readAt: serverTimestamp(), tokens: 999 }));
+    await assertFails(setDoc(doc(as("jake"), "users/maya/chatReads/third"), { readAt: serverTimestamp() }));
+    await assertFails(getDoc(doc(as("jake"), "users/maya/chatReads/third")));
   });
 });
 

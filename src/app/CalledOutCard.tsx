@@ -7,6 +7,7 @@ import { CallRing, SelfTag } from "./ui/SplitRing";
 import { SideFaces } from "./CallCard";
 import TakeDown from "./TakeDown";
 import PersonLink from "./ui/PersonLink";
+import { CallReactions } from "./ui/Reactions";
 
 // an open call about you, at the top of home. you can jump in against it, or take it down
 export default function CalledOutCard({
@@ -49,6 +50,7 @@ export default function CalledOutCard({
         {canPick && <p className="call-status one-line">{status}</p>}
         <CallRing call={call} positions={positions} now={now} />
         <SideFaces positions={positions} faceFor={faceFor} link />
+        <CallReactions callId={call.id} myUid={myUid} />
       </Link>
 
       <div className="card-actions">

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { db } from "@/firebase";
-import { useAuthUser, useCallPositions, useLatestTalk, useMyArenas, useMyPositions, usePlayer, usePlayers, useSeenResults } from "@/hooks";
+import { useAuthUser, useCallPositions, useMyArenas, useMyPositions, usePlayer, usePlayers, useSeenResults } from "@/hooks";
 import { Prediction } from "@/lib/types";
 import { picksCloseAt } from "@/lib/resolve";
 import { canVote } from "@/lib/disputes";
@@ -96,8 +96,6 @@ export default function Home() {
   // who picked what on every call on this screen, for the split bars and faces
   const onScreen = [...calls, ...needsVote].map((c) => c.id);
   const positionsByCall = useCallPositions(onScreen);
-  // and the newest trash talk message on each
-  const latestTalk = useLatestTalk(onScreen);
 
   if (loading) return <main><p>Loading...</p></main>;
 
@@ -137,7 +135,7 @@ export default function Home() {
       arenaName={arenaName(c.arenaId)}
       note={note}
       now={now}
-      latest={latestTalk[c.id]}
+      myUid={authUser.uid}
       action={action}
     />
   );
@@ -235,7 +233,7 @@ export default function Home() {
 
       {hasArenas && nothingGoingOn && <p className="muted">Nothing going on right now. Tap + to make a call.</p>}
 
-      <TabBar />
+      <TabBar uid={authUser.uid} arenaIds={player?.arenaIds ?? []} />
     </main>
   );
 }
