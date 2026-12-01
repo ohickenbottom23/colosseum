@@ -59,6 +59,7 @@ function NewCallForm() {
   const [label, setLabel] = useState("");
   const [preset, setPreset] = useState<DeadlinePreset>("week");
   const [customDate, setCustomDate] = useState("");
+  const [customTime, setCustomTime] = useState("23:59"); // "18:30" from the time picker, 11:59pm until you change it
   const [side, setSide] = useState<Side | null>(null);
   const [stake, setStake] = useState("");
   const [shareAfter, setShareAfter] = useState(true);
@@ -95,7 +96,7 @@ function NewCallForm() {
 
   // when it settles, and when picks would close if you posted right now
   const now = Date.now();
-  const deadline = preset === "custom" && !customDate ? NaN : deadlineFromPreset(preset, new Date(now), customDate);
+  const deadline = preset === "custom" && !customDate ? NaN : deadlineFromPreset(preset, new Date(now), customDate, customTime);
   const closeChoice = closeOption === "custom" ? (customClose ? new Date(customClose).getTime() : NaN) : closeOption;
   const closeAt = Number.isFinite(deadline) ? closeTimeFor(closeChoice, now, deadline) : NaN;
 
@@ -123,7 +124,7 @@ function NewCallForm() {
       // never yourself, even if a link tried to fill you in
       subjectId: subjectId && subjectId !== "other" && subjectId !== authUser.uid ? subjectId : null,
       subjectLabel: subjectId === "other" ? label : null,
-      deadline: deadlineFromPreset(preset, new Date(), customDate),
+      deadline: deadlineFromPreset(preset, new Date(), customDate, customTime),
     };
 
     // check here for a quick answer. the server checks again for real
@@ -310,7 +311,10 @@ function NewCallForm() {
             ))}
           </div>
           {preset === "custom" && (
-            <input type="date" value={customDate} min={today} onChange={(e) => setCustomDate(e.target.value)} />
+            <div className="date-time">
+              <input type="date" value={customDate} min={today} onChange={(e) => setCustomDate(e.target.value)} aria-label="Settle date" />
+              <input type="time" value={customTime} onChange={(e) => setCustomTime(e.target.value)} aria-label="Settle time" />
+            </div>
           )}
           {/* the exact time, so it's easy to spot when it doesn't match what you wrote */}
           <span className="settle-date one-line">

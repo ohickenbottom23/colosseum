@@ -34,7 +34,7 @@ import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAf
 import { playerAfter } from "./resolve";
 import { buildPreview } from "./previews";
 import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText, tokensText } from "./record";
-import { resultLine, shortTime, statusLine } from "../format";
+import { errorText, resultLine, shortTime, statusLine } from "../format";
 import { tierForGlory, rankName, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
 // little helpers so tests are shorter
@@ -295,6 +295,12 @@ describe("deadlines", () => {
 
   it("custom is 11:59pm on the picked date", () => {
     expect(deadlineFromPreset("custom", wed, "2026-12-05")).toBe(new Date(2026, 11, 5, 23, 59).getTime());
+  });
+
+  it("custom uses the time you pick, and 11:59pm when there isn't one", () => {
+    expect(deadlineFromPreset("custom", wed, "2026-12-05", "18:30")).toBe(new Date(2026, 11, 5, 18, 30).getTime());
+    expect(deadlineFromPreset("custom", wed, "2026-12-05", "00:00")).toBe(new Date(2026, 11, 5, 0, 0).getTime());
+    expect(deadlineFromPreset("custom", wed, "2026-12-05", "")).toBe(new Date(2026, 11, 5, 23, 59).getTime());
   });
 });
 
@@ -1105,5 +1111,30 @@ describe("chat", () => {
     expect(joinNames(["Riley"])).toBe("Riley");
     expect(joinNames(["Riley", "Ava"])).toBe("Riley and Ava");
     expect(joinNames(["Riley", "Ava", "Sam", "Jake"])).toBe("Riley, Ava and 2 others");
+  });
+});
+
+describe("error messages", () => {
+  // what the Firebase SDK throws: an Error with a code like "functions/internal"
+  const fail = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+  it("shows the server's own message as it is", () => {
+    expect(errorText(fail("functions/failed-precondition", "Picks are closed [400]"))).toBe("Picks are closed");
+  });
+
+  it("explains a request that never got to the server (like a 403 from Cloud Run)", () => {
+    expect(errorText(fail("functions/internal", "internal [0]"))).toBe(
+      "Couldn't reach Colosseum. Check your connection and try again in a minute.",
+    );
+    expect(errorText(fail("functions/internal", "INTERNAL [500]"), "Couldn't save your vote")).not.toBe("INTERNAL");
+  });
+
+  it("explains other bare codes, and falls back when it doesn't know one", () => {
+    expect(errorText(fail("functions/unauthenticated", "unauthenticated"))).toBe("You're signed out. Sign in again and try that.");
+    expect(errorText(fail("functions/resource-exhausted", "resource-exhausted"), "Couldn't send that")).toBe("Couldn't send that");
+  });
+
+  it("uses the fallback for anything that isn't an error", () => {
+    expect(errorText("nope", "Couldn't rename it")).toBe("Couldn't rename it");
   });
 });

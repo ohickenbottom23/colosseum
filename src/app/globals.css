@@ -1718,6 +1718,17 @@ a.card-link {
   color: var(--cream-muted);
 }
 
+/* the custom settle date and time, side by side */
+.date-time {
+  display: flex;
+  gap: 8px;
+}
+
+.date-time input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* the icon circle for calls about a thing, not a person */
 .avatar.topic {
   background: var(--topic);

@@ -85,8 +85,23 @@ export function callInviteUrl(origin: string, callId: string, inviteCode: string
 // on the end ("That invite link doesn't work [404]"), so take that off
 export function errorText(err: unknown, fallback = "Something went wrong"): string {
   if (!(err instanceof Error) || !err.message) return fallback;
-  return err.message.replace(/\s*\[\d{3}\]$/, "");
+  // the server's own errors explain themselves ("Picks are closed"). when a request fails before
+  // it gets there, or the server crashes, the message is just the code ("internal"), so say what
+  // that means instead. the SDK adds the HTTP status on the end ("internal [0]"), which goes
+  const message = err.message.replace(/\s*\[\d+\]$/, "");
+  const code = "code" in err ? String(err.code).replace(/^functions\//, "") : "";
+  if (code && message.toLowerCase().replace(/_/g, "-") === code) return VAGUE_ERRORS[code] ?? fallback;
+  return message;
 }
+
+const VAGUE_ERRORS: Record<string, string> = {
+  internal: "Couldn't reach Colosseum. Check your connection and try again in a minute.",
+  unavailable: "Couldn't reach Colosseum. Check your connection and try again in a minute.",
+  "deadline-exceeded": "That took too long. Try again in a minute.",
+  unauthenticated: "You're signed out. Sign in again and try that.",
+  "permission-denied": "You're not allowed to do that.",
+  "not-found": "That's not there anymore.",
+};
 
 // "6:00am", "11:59pm"
 export function clockTime(time: number): string {

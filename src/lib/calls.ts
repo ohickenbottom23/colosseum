@@ -8,8 +8,9 @@ function endOfDay(year: number, month: number, day: number): number {
   return new Date(year, month, day, 23, 59, 0, 0).getTime();
 }
 
-// customDate is "2026-12-05" from a date input, only used for "custom"
-export function deadlineFromPreset(preset: DeadlinePreset, now: Date, customDate = ""): number {
+// customDate is "2026-12-05" from a date input and customTime is "18:30" from a time input,
+// only used for "custom". no time means 11:59pm, like the other presets
+export function deadlineFromPreset(preset: DeadlinePreset, now: Date, customDate = "", customTime = ""): number {
   const y = now.getFullYear();
   const m = now.getMonth();
   const d = now.getDate();
@@ -26,7 +27,9 @@ export function deadlineFromPreset(preset: DeadlinePreset, now: Date, customDate
   if (preset === "month") return endOfDay(y, m + 1, 0);
 
   const [cy, cm, cd] = customDate.split("-").map(Number);
-  return endOfDay(cy, cm - 1, cd);
+  if (!customTime) return endOfDay(cy, cm - 1, cd);
+  const [hour, minute] = customTime.split(":").map(Number);
+  return new Date(cy, cm - 1, cd, hour, minute, 0, 0).getTime();
 }
 
 export interface NewCall {

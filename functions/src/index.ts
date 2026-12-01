@@ -29,6 +29,13 @@ import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
 initializeApp();
 const db = getFirestore();
 
+// every callable function has to be public at the Cloud Run level so the app can reach it (each
+// one still checks who's signed in itself). heads up: firebase-functions 7.4 doesn't pass this
+// through for onCall, and the CLI only makes a callable public when it first creates it, never
+// on an update. so if one ever comes up on "Require authentication" (a 403 on every call),
+// redeploying won't fix it. it has to be deleted and deployed again, or made public in Cloud Run
+const callable = { invoker: "public" as const };
+
 // ---------- records, profiles, and the bell ----------
 
 // what anyone signed in can see about a player (profiles/{uid}): never their picks or tokens
@@ -73,7 +80,7 @@ function recordResult(tx: Transaction, uid: string, before: User, after: User, c
 // the app calls this every time it opens. makes the player record the first time,
 // and hands out the daily tokens once per day in the player's own timezone.
 // safe to call as many times as you want
-export const ensureUser = onCall(async (request) => {
+export const ensureUser = onCall(callable, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign in first");
   }
@@ -178,7 +185,7 @@ export const ensureUser = onCall(async (request) => {
 // make a new call. the creator backs a side while posting it, so the call, their pick,
 // and taking their tokens all happen in one transaction.
 // the app works out the deadline in local time, we just check it's sensible
-export const createCall = onCall(async (request) => {
+export const createCall = onCall(callable, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign in first");
   }
@@ -271,7 +278,7 @@ export const createCall = onCall(async (request) => {
 
 // pick a side on a call. takes the tokens and saves your side in one transaction,
 // so double taps or spending more than you have can't sneak through
-export const takeSide = onCall(async (request) => {
+export const takeSide = onCall(callable, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign in first");
   }
@@ -348,7 +355,7 @@ async function findArenaByCode(code: string) {
 }
 
 // make a new arena with you as the first member
-export const createArena = onCall(async (request) => {
+export const createArena = onCall(callable, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign in first");
   }
@@ -379,7 +386,7 @@ export const createArena = onCall(async (request) => {
 });
 
 // join an arena from an invite link. joining one you're already in does nothing
-export const joinArena = onCall(async (request) => {
+export const joinArena = onCall(callable, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign in first");
   }
@@ -409,7 +416,7 @@ export const joinArena = onCall(async (request) => {
 
 // what an arena invite link shows before you sign in: the arena's name and size.
 // a call link's call comes from its public preview (below), not from here
-export const previewInvite = onCall(async (request) => {
+export const previewInvite = onCall(callable, async (request) => {
   const code = cleanCode(request.data?.code);
   const arenaSnap = await findArenaByCode(code);
   const arena = arenaSnap.data() as Arena;
@@ -555,7 +562,7 @@ function voidCall(tx: Transaction, ref: DocumentReference, call: LoadedCall, rea
 }
 
 // the creator says what happened. pays everyone out in one transaction
-export const resolveCall = onCall(async (request) => {
+export const resolveCall = onCall(callable, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign in first");
   }
@@ -597,7 +604,7 @@ export const resolveCall = onCall(async (request) => {
 
 // the person a call is about takes it down. everyone else gets their tokens back,
 // and the text is wiped so the words about them are gone
-export const deleteCall = onCall(async (request) => {
+export const deleteCall = onCall(callable, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign in first");
   }
@@ -692,7 +699,7 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
 }
 
 // someone who picked a side says the result is wrong. starts a vote for the whole arena
-export const disputeCall = onCall(async (request) => {
+export const disputeCall = onCall(callable, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
   const uid = request.auth.uid;
   const ref = db.doc(`predictions/${cleanCallId(request.data?.predictionId)}`);
@@ -723,7 +730,7 @@ export const disputeCall = onCall(async (request) => {
 });
 
 // a vote on what really happened, from anyone in the arena. ends the vote once everyone's in
-export const voteOnDispute = onCall(async (request) => {
+export const voteOnDispute = onCall(callable, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
   const uid = request.auth.uid;
   const ref = db.doc(`predictions/${cleanCallId(request.data?.predictionId)}`);
@@ -805,7 +812,7 @@ function cleanArenaId(id: unknown): string {
 
 // leave an arena you're in
 // the arena's owner renames it. open calls' public previews show the arena's name, so they're redone
-export const renameArena = onCall(async (request) => {
+export const renameArena = onCall(callable, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
   const arenaId = cleanArenaId(request.data?.arenaId);
   const name = typeof request.data?.name === "string" ? request.data.name : "";
@@ -824,7 +831,7 @@ export const renameArena = onCall(async (request) => {
   return { ok: true };
 });
 
-export const leaveArena = onCall(async (request) => {
+export const leaveArena = onCall(callable, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
   const arenaId = cleanArenaId(request.data?.arenaId);
   const voided = await takeOutOfArena(arenaId, request.auth.uid, request.auth.uid, false);
@@ -832,7 +839,7 @@ export const leaveArena = onCall(async (request) => {
 });
 
 // the owner removes someone. they can't rejoin with the invite link
-export const removeMember = onCall(async (request) => {
+export const removeMember = onCall(callable, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
   const arenaId = cleanArenaId(request.data?.arenaId);
   const target = request.data?.uid;
@@ -894,5 +901,5 @@ export const sweepCalls = onSchedule("every 15 minutes", async () => {
 // it only exists in the emulator, so it never gets deployed
 export const runSweep =
   process.env.FUNCTIONS_EMULATOR === "true"
-    ? onCall(async () => ({ voided: await sweep() }))
+    ? onCall(callable, async () => ({ voided: await sweep() }))
     : undefined;

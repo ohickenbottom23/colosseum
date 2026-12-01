@@ -33,7 +33,7 @@ Calls
   - Everyone else is settled exactly like normal. The subject's pick even counts toward other people's contrarian share.
   - Wherever picks are listed, an "On yourself" tag sits next to it. The called-out card says "Picks on yourself win tokens, not Glory."
 - The subject of a call can delete it.
-- Deadline presets: tonight, this week, this month, or a custom date.
+- Deadline presets: tonight, this week, this month, or a custom date and time (the time starts at 11:59pm, like the presets).
 - When picks close is chosen on Make a call: Halfway (the default), Right before (at the settle time), or a time they pick. It's saved on the call as `closesAt` when it's posted and never changes. It can't be after the settle time, and picks stay open at least 5 minutes. Calls from before this was a choice close halfway.
 - Posted to exactly one arena. Only its members can see it, pick a side, or react. A call about a person needs that person to be in the arena.
 
