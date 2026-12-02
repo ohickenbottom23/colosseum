@@ -8,7 +8,7 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 - [x] Phase 2: Plus, store, referrals, free Plus call
 - [x] Phase 3: over/under
 - [x] Phase 4: multiple choice
-- [ ] Phase 5: repeat calls
+- [x] Phase 5: repeat calls
 - [ ] Phase 6: taunts and emotes
 - [ ] Phase 7: bell
 
@@ -91,3 +91,12 @@ How to test on other ports (your other project's emulators were on the usual one
 - Settle sheet (`MultiSettleSheet`) on Home's Settle it card and the call page, with "It didn't happen (refund everyone)" and the confirm step. **Decision:** the sheet is the app's usual dark BottomSheet, not cream like mockup 10, so it matches the other sheets.
 - Public preview has `kind`, `number`, `options`, so a signed-out link says OVER / UNDER or shows the options.
 - Tested: `npm test` (175, 14 new for multiple choice: pot split, returns, settle match, empty winner, contrarian, no takers, option checks, labels, disputes, redo), functions (67, 6 new: options saved and free call spent, server checks, option ids and pot, person option is onSelf, It didn't happen refunds and gives the free call back, dispute with an option overturned by vote), rules (66). In the browser: Home card bars, settle sheet to the result screen, call page pick and estimate, posting one from Make a call with the free Plus call.
+
+### Phase 5: repeat calls (done)
+
+- `src/lib/repeats.ts`: `noonOn` (noon in a timezone, handles daylight saving through Intl), `nextPostAt`, `copyTimes`, `repeatStops`, `repeatDay`.
+- **Decision (when the copy posts):** noon in the creator's timezone on the weekday the call was first posted, one week later. If the copy's picks would close before that (a call posted early in the morning that closes in an hour), it posts an hour before its picks close instead, so a copy is never born closed.
+- **Decision:** repeat calls need real Plus. The free Plus call doesn't cover them (they'd post forever).
+- Server: `createCall` takes `repeat: true`. `postRepeat` (one transaction per call) makes the copy, the creator's 0-token pick, the chat card, and hands the chain to the copy. Hourly `repeatCalls`, `runRepeats` for the emulator, `stopRepeat` for the creator. Leaving or being removed stops repeats made by them or about them in that arena. `buyPlus` off stops all of theirs. Taking a call down stops it. Added a `repeating + repeatNextAt` index to `firestore.indexes.json` (not deployed).
+- UI: the REPEAT row on Make a call (mockups 05 and 07), "↻ Every Wednesday" chip on the call page, "Stop posting this every week" for the creator.
+- Tested: `npm test` (180, 5 new), functions (71, 4 new: needs real Plus, copy a week later with the same pick at 0 and the chain handed over, stops on losing Plus, creator-only stop and stop when the subject leaves). Browser: the toggle and its line.

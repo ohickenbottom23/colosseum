@@ -4139,3 +4139,47 @@ li.preview-option .option-label {
 .settle-sheet .muted {
   color: var(--cream-muted);
 }
+
+/* ---------- repeat calls ---------- */
+button.repeat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--garnet-deep);
+  color: var(--cream);
+  text-align: left;
+  font-weight: 700;
+}
+
+.repeat-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+}
+
+.repeat-note {
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--cream-muted);
+}
+
+.repeat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 2px solid var(--panel-border);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+button.stop-repeat {
+  display: block;
+  margin: 16px 0;
+}

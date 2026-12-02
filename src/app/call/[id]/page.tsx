@@ -17,7 +17,8 @@ import OptionBars from "../../ui/OptionBars";
 import MultiSettleSheet from "../../MultiSettleSheet";
 import AvatarStack from "../../ui/AvatarStack";
 import Avatar, { faceOf } from "../../ui/Avatar";
-import { BackIcon } from "../../ui/Icons";
+import { BackIcon, RepeatIcon } from "../../ui/Icons";
+import { repeatDay } from "@/lib/repeats";
 import { SideFaces, subjectFace } from "../../CallCard";
 import { useAuthUser, usePlayer, usePlayers } from "@/hooks";
 import { callInviteUrl, callText, dayAndClock, formatGlory, resultLine, settleSummary, statusLine, timeLeft, voidReasonText, errorText } from "@/format";
@@ -281,6 +282,11 @@ export default function CallPage() {
       {call.status === "open" && (
         <div className="call-when">
           <span className="closes one-line">{statusLine(call, closeAt, now, nameOf(call.creatorId))}</span>
+          {call.repeating && (
+            <span className="repeat-chip">
+              <RepeatIcon size={14} /> Every {repeatDay(call.repeatNextAt ?? call.createdAt)}
+            </span>
+          )}
           {now < call.deadline && <span className="settles one-line">Settles {dayAndClock(call.deadline, now)}</span>}
         </div>
       )}
@@ -518,6 +524,17 @@ export default function CallPage() {
           <h2>Reactions</h2>
           <CallReactions callId={call.id} myUid={authUser.uid} />
         </section>
+      )}
+
+      {/* the creator can stop a repeating call. this copy still settles as normal */}
+      {call.repeating && isCreator && (
+        <button
+          type="button"
+          className="link-button stop-repeat"
+          onClick={() => httpsCallable(functions, "stopRepeat")({ predictionId: call.id }).catch((err) => setError(errorText(err)))}
+        >
+          Stop posting this every week
+        </button>
       )}
 
       {/* the person it's about can always take it down until it's settled */}

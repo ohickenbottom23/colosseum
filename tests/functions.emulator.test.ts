@@ -1134,3 +1134,77 @@ describe("multiple choice calls", { timeout: 60000 }, () => {
     expect(await tokensOf(sam.uid)).toBe(50 - 10 + 15);
   });
 });
+
+// ---------- repeat calls ----------
+
+async function setField(path: string, field: string, value: Record<string, unknown>) {
+  await fetch(`${FIRESTORE}/${path}?updateMask.fieldPaths=${field}`, { method: "PATCH", headers: ADMIN, body: JSON.stringify({ fields: { [field]: value } }) });
+}
+
+describe("repeat calls", { timeout: 60000 }, () => {
+  async function repeating(ctx: Awaited<ReturnType<typeof setUp>>) {
+    await callFunction("buyPlus", ctx.maya.token, {});
+    const made = await callFunction("createCall", ctx.maya.token, {
+      arenaId: ctx.arenaId,
+      text: "Jake hits the gym 4 times",
+      subjectId: ctx.jake.uid,
+      deadline: Date.now() + 3 * DAY,
+      side: "no",
+      stake: 10,
+      repeat: true,
+    });
+    return made.result.id as string;
+  }
+  const openCalls = async (arenaId: string) =>
+    (await listDocs("predictions")).filter((c) => c.arenaId === arenaId && c.status === "open");
+
+  it("needs Plus, not just the free Plus call", async () => {
+    const ctx = await setUp();
+    const made = await callFunction("createCall", ctx.maya.token, {
+      arenaId: ctx.arenaId, text: "Again", subjectLabel: "x", deadline: Date.now() + DAY, side: "yes", stake: 0, repeat: true,
+    });
+    expect(made).toEqual({ error: "Repeat calls need Plus" });
+  });
+
+  it("posts a fresh copy a week later with the creator's same pick at 0 tokens", async () => {
+    const ctx = await setUp();
+    const callId = await repeating(ctx);
+    const first = (await readDoc(`predictions/${callId}`)).fields;
+    expect(first.repeating.booleanValue).toBe(true);
+    // pretend the next post time came
+    await setField(`predictions/${callId}`, "repeatNextAt", { integerValue: String(Date.now() - 1000) });
+    expect(await callFunction("runRepeats", ctx.maya.token, {})).toEqual({ result: { posted: 1 } });
+
+    const copy = (await openCalls(ctx.arenaId)).find((c) => c.text === "Jake hits the gym 4 times" && c.id !== callId)!;
+    expect(copy.repeating).toBe(true);
+    expect(copy.deadline).toBe(Number(first.deadline.integerValue) + 7 * DAY);
+    expect(copy.closesAt).toBe(Number(first.closesAt.integerValue) + 7 * DAY);
+    const pick = (await readDoc(`predictions/${copy.id}/positions/${ctx.maya.uid}`)).fields;
+    expect(pick.side.stringValue).toBe("no");
+    expect(Number(pick.stake.integerValue)).toBe(0);
+    // the old one hands the chain over, so running it again posts nothing
+    expect((await readDoc(`predictions/${callId}`)).fields.repeating.booleanValue).toBe(false);
+    expect(await callFunction("runRepeats", ctx.maya.token, {})).toEqual({ result: { posted: 0 } });
+  });
+
+  it("stops if the creator loses Plus", async () => {
+    const ctx = await setUp();
+    const callId = await repeating(ctx);
+    await callFunction("buyPlus", ctx.maya.token, { on: false });
+    expect((await readDoc(`predictions/${callId}`)).fields.repeating.booleanValue).toBe(false);
+  });
+
+  it("stops when the person it's about leaves, and the creator can turn it off", async () => {
+    const ctx = await setUp();
+    const callId = await repeating(ctx);
+    expect(await callFunction("stopRepeat", ctx.jake.token, { predictionId: callId })).toEqual({
+      error: "Only the person who made the call can stop it repeating",
+    });
+    expect(await callFunction("stopRepeat", ctx.maya.token, { predictionId: callId })).toEqual({ result: { ok: true } });
+    expect((await readDoc(`predictions/${callId}`)).fields.repeating.booleanValue).toBe(false);
+
+    const second = await repeating(ctx);
+    await callFunction("leaveArena", ctx.jake.token, { arenaId: ctx.arenaId });
+    expect((await readDoc(`predictions/${second}`)).fields.repeating.booleanValue).toBe(false);
+  });
+});

@@ -1438,3 +1438,41 @@ describe("multiple choice calls", () => {
     });
   });
 });
+
+// ---------- repeat calls ----------
+import { copyTimes, nextPostAt, noonOn, repeatDay, repeatStops, WEEK_MS } from "./repeats";
+
+describe("repeat calls", () => {
+  // Friday Dec 4 2026, 9:00am in Chicago (3:00pm UTC)
+  const friday9am = Date.UTC(2026, 11, 4, 15, 0);
+
+  it("noon is in the creator's own timezone", () => {
+    expect(noonOn(friday9am, "America/Chicago")).toBe(Date.UTC(2026, 11, 4, 18, 0));
+    expect(noonOn(friday9am, "America/New_York")).toBe(Date.UTC(2026, 11, 4, 17, 0));
+  });
+
+  it("the next copy posts at noon on the same day a week later", () => {
+    const closes = friday9am + 2 * 24 * 60 * 60 * 1000;
+    expect(nextPostAt(friday9am, closes, "America/Chicago")).toBe(Date.UTC(2026, 11, 11, 18, 0));
+    expect(repeatDay(friday9am, "America/Chicago")).toBe("Friday");
+  });
+
+  it("but never later than an hour before the copy's picks close", () => {
+    const closes = friday9am + 60 * 60 * 1000; // picks close at 10am
+    expect(nextPostAt(friday9am, closes, "America/Chicago")).toBe(friday9am + WEEK_MS);
+  });
+
+  it("each copy settles and closes a week after the last one", () => {
+    expect(copyTimes({ createdAt: 0, closesAt: 100, deadline: 200 })).toEqual({ closesAt: 100 + WEEK_MS, deadline: 200 + WEEK_MS });
+  });
+
+  it("stops if the creator loses Plus, leaves, or the person it's about leaves", () => {
+    const call = { status: "open" as const, text: "Gym 4 times", creatorId: "maya", subjectId: "owen", voidReason: null };
+    expect(repeatStops(call, true, ["maya", "owen"])).toBeNull();
+    expect(repeatStops(call, false, ["maya", "owen"])).toBe("no Plus");
+    expect(repeatStops(call, true, ["owen"])).toBe("creator left");
+    expect(repeatStops(call, true, ["maya"])).toBe("subject left");
+    expect(repeatStops({ ...call, text: "" }, true, ["maya", "owen"])).toBe("taken down");
+    expect(repeatStops({ ...call, subjectId: null, options: [{ id: "a", uid: "sam", label: "Sam" }] }, true, ["maya"])).toBe("an option left");
+  });
+});

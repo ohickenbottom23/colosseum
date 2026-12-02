@@ -4,7 +4,7 @@ import { randomBytes } from "crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
-import { START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
+import { DEFAULT_TIME_ZONE, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
 import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
 import { tierForGlory } from "../../src/lib/ranks";
 import { applyGlory } from "../../src/lib/glory";
@@ -29,6 +29,7 @@ import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
 import { AvatarLook, checkAvatar, cleanAvatar, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
 import { freeCallComesBack, plusCallAccess, referrerFor } from "../../src/lib/plus";
 import { buildOptions, isPlusKind, NewOption, sidesOf, validateKind } from "../../src/lib/kinds";
+import { copyTimes, nextPostAt, repeatStops, WEEK_MS } from "../../src/lib/repeats";
 
 initializeApp();
 const db = getFirestore();
@@ -347,6 +348,12 @@ export const createCall = onCall(callable, async (request) => {
     if (kind === "overUnder") prediction.number = number;
     if (kind === "multi") prediction.options = buildOptions(newOptions, firstName);
     if (access === "free") prediction.usedFreePlusCall = true;
+    // Plus: post a fresh copy every week. only for Plus owners, not the free Plus call
+    if (data.repeat === true) {
+      if (!user.plusOwned) throw new HttpsError("permission-denied", "Repeat calls need Plus");
+      prediction.repeating = true;
+      prediction.repeatNextAt = nextPostAt(now, closesAt, user.timeZone ?? DEFAULT_TIME_ZONE);
+    }
     if (!sidesOf(prediction).includes(side)) throw new HttpsError("invalid-argument", "Pick your side");
 
     // same checks as anyone picking a side (whole tokens, enough of them, picks still open),
@@ -743,6 +750,7 @@ export const deleteCall = onCall(callable, async (request) => {
       status: "void",
       voidReason: "subject_killed",
       text: "",
+      repeating: false,
     });
   });
 
@@ -885,6 +893,100 @@ async function stopRepeatsBy(uid: string, arenaId?: string) {
   await Promise.all(found.docs.map((d) => d.ref.update({ repeating: false })));
 }
 
+// post the next copy of one repeating call, if it's time. in a transaction so it only happens once.
+// the copy takes over the chain (only the newest copy has repeating on)
+async function postRepeat(ref: DocumentReference): Promise<boolean> {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    const old = snap.data() as Prediction;
+    if (!old.repeating || (old.repeatNextAt ?? Infinity) > Date.now()) return false;
+
+    const [creatorSnap, arenaSnap, pickSnap] = await Promise.all([
+      tx.get(db.doc(`users/${old.creatorId}`)),
+      tx.get(db.doc(`arenas/${old.arenaId}`)),
+      tx.get(ref.collection("positions").doc(old.creatorId)),
+    ]);
+    const creator = creatorSnap.data() as User | undefined;
+    const arena = arenaSnap.data() as Arena | undefined;
+    // it stops if the creator lost Plus, left, or the person it's about left
+    if (!creator || !arena || repeatStops(old, !!creator.plusOwned, arena.memberIds)) {
+      tx.update(ref, { repeating: false });
+      return false;
+    }
+
+    const now = Date.now();
+    const copyRef = db.collection("predictions").doc();
+    const times = copyTimes(old);
+    const copy: Prediction = {
+      id: copyRef.id,
+      text: old.text,
+      creatorId: old.creatorId,
+      subjectId: old.subjectId,
+      subjectLabel: old.subjectLabel,
+      arenaId: old.arenaId,
+      kind: old.kind ?? "yesNo",
+      deadline: times.deadline,
+      closesAt: times.closesAt,
+      status: "open",
+      outcome: null,
+      voidReason: null,
+      createdAt: now,
+      resolvedAt: null,
+      repeating: true,
+      repeatNextAt: (old.repeatNextAt ?? now) + WEEK_MS,
+    };
+    if (old.number !== undefined) copy.number = old.number;
+    if (old.options) copy.options = old.options;
+    // the creator's pick on the copy is the same side or option, at 0 tokens
+    const side = (pickSnap.data() as Position | undefined)?.side ?? sidesOf(old)[0];
+    tx.set(copyRef, copy);
+    tx.set(copyRef.collection("positions").doc(old.creatorId), {
+      uid: old.creatorId,
+      predictionId: copyRef.id,
+      arenaId: old.arenaId,
+      side,
+      stake: 0,
+      createdAt: now,
+    } as Position);
+    tx.update(ref, { repeating: false });
+    tx.update(db.doc(`arenas/${old.arenaId}`), { lastCallAt: now });
+    postToChat(tx, old.arenaId, { kind: "call", uid: old.creatorId, callId: copyRef.id });
+    return true;
+  });
+}
+
+// every repeating call whose next copy is due
+async function runRepeatsNow(): Promise<number> {
+  const due = await db.collection("predictions").where("repeating", "==", true).where("repeatNextAt", "<=", Date.now()).limit(200).get();
+  let posted = 0;
+  for (const doc of due.docs) if (await postRepeat(doc.ref)) posted++;
+  return posted;
+}
+
+export const repeatCalls = onSchedule("every 1 hours", async () => {
+  await runRepeatsNow();
+});
+
+// the emulator doesn't run scheduled functions, so this runs them by hand. never deployed
+export const runRepeats =
+  process.env.FUNCTIONS_EMULATOR === "true" ? onCall(callable, async () => ({ posted: await runRepeatsNow() })) : undefined;
+
+// the creator turns repeating off from the call page
+export const stopRepeat = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const ref = db.doc(`predictions/${cleanCallId(request.data?.predictionId)}`);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "That call doesn't exist");
+    if ((snap.data() as Prediction).creatorId !== request.auth!.uid) {
+      throw new HttpsError("permission-denied", "Only the person who made the call can stop it repeating");
+    }
+    tx.update(ref, { repeating: false });
+  });
+  return { ok: true };
+});
+
 // ---------- leaving and removing ----------
 
 // take someone out of an arena: off both lists in one transaction, ownership handed on if the
@@ -909,6 +1011,12 @@ async function takeOutOfArena(arenaId: string, targetUid: string, byUid: string,
     tx.update(arenaRef, arenaUpdate);
     tx.update(userRef, { arenaIds: FieldValue.arrayRemove(arenaId) });
   });
+
+  // repeat calls they made here, or that are about them, stop
+  const repeating = await db.collection("predictions").where("arenaId", "==", arenaId).where("repeating", "==", true).get();
+  await Promise.all(
+    repeating.docs.filter((d) => d.data().creatorId === targetUid || isAbout(d.data() as Prediction, targetUid)).map((d) => d.ref.update({ repeating: false }))
+  );
 
   const open = await db.collection("predictions").where("arenaId", "==", arenaId).where("status", "==", "open").get();
   let voided = 0;

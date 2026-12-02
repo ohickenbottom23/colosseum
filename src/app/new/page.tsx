@@ -14,6 +14,7 @@ import { Prediction, Side } from "@/lib/types";
 import { CallKind, isHalfNumber, isPlusKind, OPTION_IDS, sideHint, stepNumber } from "@/lib/kinds";
 import { MAX_OPTION_TEXT, MAX_OPTIONS, MIN_OPTIONS } from "@/lib/constants";
 import { plusCallAccess } from "@/lib/plus";
+import { repeatDay } from "@/lib/repeats";
 import { callInviteUrl, dateAndClock, dayAndClock, errorText } from "@/format";
 import NewArenaForm from "../NewArenaForm";
 import Avatar, { faceOf } from "../ui/Avatar";
@@ -80,6 +81,7 @@ function NewCallForm() {
   const [side, setSide] = useState<Side | null>(null);
   const [stake, setStake] = useState("");
   const [shareAfter, setShareAfter] = useState(true);
+  const [repeat, setRepeat] = useState(false); // Plus: post a fresh copy every week
   const [exampleSeed] = useState(() => Math.random()); // picks whose name goes in the example, once
   const [error, setError] = useState("");
   const [posting, setPosting] = useState(false);
@@ -247,6 +249,7 @@ function NewCallForm() {
         closes: closeChoice,
         kind,
         ...(kind === "overUnder" ? { number } : {}),
+        ...(repeat && player?.plusOwned ? { repeat: true } : {}),
         ...(kind === "multi" ? { options: options.map((o) => (o.uid ? { uid: o.uid } : { text: o.text })) } : {}),
       });
       id = res.data.id;
@@ -496,6 +499,29 @@ function NewCallForm() {
             {Number.isFinite(closeAt) ? `Picks close ${dayAndClock(closeAt, now)}` : "Pick a time to see when picks close"}
           </span>
           {Number.isFinite(closeAt) && closeAt > deadline && <span className="error">Picks can&apos;t close after the call settles</span>}
+        </div>
+
+        {/* Plus: post the same call every week. free players see it locked, and tapping opens the store */}
+        <div className="field">
+          <div className="field-head">
+            <span>Repeat</span>
+            <span className="plus-tag">PLUS</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={repeat}
+            className="repeat-row"
+            onClick={() => (player?.plusOwned ? setRepeat(!repeat) : router.push("/plus"))}
+          >
+            <span className="repeat-row-top">
+              <span>Post this call every week</span>
+              <span className={repeat ? "toggle on" : "toggle"}>
+                <span className="toggle-knob" />
+              </span>
+            </span>
+            {repeat && <span className="repeat-note">A fresh copy posts every {repeatDay(now)} at noon. Each week settles on its own.</span>}
+          </button>
         </div>
 
         {kind === "multi" ? (
