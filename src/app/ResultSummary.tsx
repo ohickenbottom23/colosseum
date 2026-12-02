@@ -1,3 +1,4 @@
+import { auth } from "@/firebase";
 import Link from "next/link";
 import { callInviteUrl, formatGlory, tokenProfit } from "@/format";
 import { PickNames } from "./CallCard";
@@ -81,7 +82,7 @@ export default function ResultSummary({
       <div className="result-summary-actions">
         {arena && call.text && (
           <ShareButton
-            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode)}
+            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode, auth.currentUser?.uid)}
             text={won ? `Called it: ${call.text}` : `${call.text}. Settled.`}
             label="Share result"
             className="main"

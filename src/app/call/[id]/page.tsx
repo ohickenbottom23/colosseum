@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { collection, doc, getDoc, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { db, functions } from "@/firebase";
+import { db, functions, auth } from "@/firebase";
 import Landing from "../../Landing";
 import SharedCallInvite from "../../SharedCallInvite";
 import ShareButton from "../../ShareButton";
@@ -232,7 +232,7 @@ export default function CallPage() {
         </Link>
         {call.text && arena && (
           <ShareButton
-            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode)}
+            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode, auth.currentUser?.uid)}
             text={`${call.text}. Pick a side:`}
             className="share-top"
             icon
@@ -266,7 +266,7 @@ export default function CallPage() {
         <div className="panel just-posted">
           <p>Your call is up. Send it to the group chat so people pick a side.</p>
           <ShareButton
-            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode)}
+            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode, auth.currentUser?.uid)}
             text={`${call.text}. Pick a side:`}
             label="Share to the group chat"
             className="main"

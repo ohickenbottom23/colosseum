@@ -1203,3 +1203,45 @@ describe("avatars", () => {
     expect(withoutPlusGear({ ...look, items: ["shades", "laurel", "chain"] }).items).toEqual(["laurel"]);
   });
 });
+
+// ---------- Colosseum Plus ----------
+import { freeCallComesBack, hasFreePlusCall, plusCallAccess, referrerFor } from "./plus";
+import { freeCallBackText, gearUnlockedText } from "./record";
+
+describe("Plus and the free Plus call", () => {
+  it("everyone starts with one free Plus call, including players from before it existed", () => {
+    expect(hasFreePlusCall({ freePlusCall: "unused" })).toBe(true);
+    expect(hasFreePlusCall({})).toBe(true);
+    expect(hasFreePlusCall({ freePlusCall: "call123" })).toBe(false);
+  });
+
+  it("Plus owners never use up the free call, free players use it once", () => {
+    expect(plusCallAccess({ plusOwned: true, freePlusCall: "unused" })).toBe("plus");
+    expect(plusCallAccess({ plusOwned: true, freePlusCall: "call123" })).toBe("plus");
+    expect(plusCallAccess({ plusOwned: false, freePlusCall: "unused" })).toBe("free");
+    expect(plusCallAccess({ plusOwned: false, freePlusCall: "call123" })).toBeNull();
+  });
+
+  it("the free call comes back when the call doesn't count, unless the creator didn't settle it", () => {
+    const used = { usedFreePlusCall: true };
+    expect(freeCallComesBack(used, "no_takers")).toBe(true);
+    expect(freeCallComesBack(used, "subject_killed")).toBe(true);
+    expect(freeCallComesBack(used, "member_left")).toBe(true);
+    expect(freeCallComesBack(used, "didnt_happen")).toBe(true);
+    expect(freeCallComesBack(used, "not_resolved")).toBe(false);
+    expect(freeCallComesBack({}, "no_takers")).toBe(false);
+  });
+
+  it("a referral only counts for a real person who isn't you", () => {
+    expect(referrerFor("new", "maya", true)).toBe("maya");
+    expect(referrerFor("new", "maya", false)).toBeNull();
+    expect(referrerFor("new", "new", true)).toBeNull();
+    expect(referrerFor("new", "users/maya", true)).toBeNull();
+    expect(referrerFor("new", 42, true)).toBeNull();
+  });
+
+  it("says what came back and what unlocked in the bell", () => {
+    expect(freeCallBackText("no_takers")).toBe("Your free Plus call is back. Nobody took the other side, so it didn't count.");
+    expect(gearUnlockedText(4, "Laurel")).toBe("You made Champion · The laurel is unlocked for your avatar");
+  });
+});

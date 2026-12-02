@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { collection, doc, onSnapshot, setDoc } from "firebase/firestore";
-import { db } from "@/firebase";
+import { db, auth } from "@/firebase";
 import { useAuthUser, usePlayers } from "@/hooks";
 import { callInviteUrl, formatGlory, tokenProfit } from "@/format";
 import { formatMultiplier, progressToNext, rankName } from "@/lib/ranks";
@@ -197,7 +197,7 @@ export default function ResultPage() {
       <div className="result-actions">
         {arena && (
           <ShareButton
-            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode)}
+            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode, auth.currentUser?.uid)}
             text={won ? `Called it: ${call.text}` : `${call.text}. Settled.`}
             label="Share to the group chat"
             className="main"

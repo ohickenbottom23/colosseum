@@ -72,6 +72,9 @@ export interface Prediction {
   outcome: Side | null;
   voidReason: VoidReason | null;
   createdAt: number;
+  repeating?: boolean; // Plus: a fresh copy posts every week. only the newest copy in the chain has it on
+  repeatNextAt?: number; // when the next copy posts
+  usedFreePlusCall?: boolean; // posted with the creator's free Plus call (they get it back if it doesn't count)
   closesAt?: number; // when picks close. chosen when it's posted and never changed (older calls close halfway)
   resolvedAt: number | null;
   // disputes. a call can be disputed once, in the 24 hours after it's settled
@@ -184,7 +187,7 @@ export interface GlorySnapshot {
 
 // users/{uid}/notifications/{id}: the bell. written only by Cloud Functions, and only for
 // the important stuff. the player can only mark them read
-export type NotificationType = "tokens" | "settled" | "rank_up" | "rank_down" | "on_the_line";
+export type NotificationType = "tokens" | "settled" | "rank_up" | "rank_down" | "on_the_line" | "plus_back" | "gear_unlocked";
 
 export interface BellNotification {
   id: string;

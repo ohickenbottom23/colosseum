@@ -38,6 +38,6 @@ What makes it different:
 
 Profile photos are gone. Everyone builds a simple cartoon avatar, so faces look consistent and nobody needs a good photo to feel included. Rank gear (laurel, gold ring) is the one thing in the app that shows off how good you are at a glance, and it can only be earned.
 
-## Monetization (later, not V1)
+## Monetization
 
-Never anything that touches tokens. Maybe cosmetics, private leagues, or a paid tier for big groups.
+Never anything that touches tokens, and no ads. Colosseum Plus is a one-time $4.99 unlock (prototype for now, no real payment): more kinds of calls, repeat calls, avatar gear, and chat taunts. "Plus never helps you win a call" is the rule every Plus feature has to pass. Everyone gets one free Plus call to try it, and bringing 5 friends drops the price to $1.99, which also pushes on the cold-start problem.

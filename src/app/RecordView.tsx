@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
-import { auth } from "@/firebase";
+import { auth, functions } from "@/firebase";
+import { httpsCallable } from "firebase/functions";
 import { useAuthUser, useCalls, useGloryHistory, useMyArenas, usePicks, usePlayer, usePlayers, useProfile } from "@/hooks";
 import { formatGlory, statusLine, tokenProfit } from "@/format";
 import { formatMultiplier, progressToNext, rankName } from "@/lib/ranks";
@@ -217,6 +218,21 @@ export default function RecordView({ uid }: { uid: string | null }) {
           <Link href="/avatar" className="sheet-link">
             Edit avatar
           </Link>
+          {player?.plusOwned ? (
+            <>
+              <p>
+                <span className="plus-tag">PLUS</span> You have Colosseum Plus
+              </p>
+              {/* the store is a prototype, so Plus can be switched off again to test the free side */}
+              <button type="button" className="link-button on-cream" onClick={() => httpsCallable(functions, "buyPlus")({ on: false })}>
+                Turn Plus off (testing)
+              </button>
+            </>
+          ) : (
+            <Link href="/plus" className="sheet-link">
+              Colosseum Plus
+            </Link>
+          )}
           <button type="button" className="secondary" onClick={() => signOut(auth).then(() => router.replace("/"))}>
             Sign out
           </button>

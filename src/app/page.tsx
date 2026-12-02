@@ -18,6 +18,8 @@ import AppHeader from "./AppHeader";
 import SettleItCard from "./SettleItCard";
 import WaitingList from "./WaitingList";
 import { faceOf } from "./ui/Avatar";
+import Link from "next/link";
+import { hasFreePlusCall } from "@/lib/plus";
 
 export default function Home() {
   const { authUser, loading, setupError, granted } = useAuthUser();
@@ -156,6 +158,20 @@ export default function Home() {
             <p className="explainer">Tokens are what you put behind a call. Glory is your record for being right.</p>
           )}
         </>
+      )}
+
+      {/* everyone gets one free Plus call to try an over/under or multiple choice call */}
+      {player && hasArenas && !player.plusOwned && hasFreePlusCall(player) && (
+        <div className="free-plus-card">
+          <span className="plus-tag">PLUS</span>
+          <div>
+            <p className="free-plus-title">You have 1 free Plus call</p>
+            <p className="free-plus-text">Try an over/under or multiple choice call on your arena</p>
+          </div>
+          <Link href="/new?kind=overUnder" className="button small">
+            Try it
+          </Link>
+        </div>
       )}
 
       {/* brand new players need an arena before anything else works */}

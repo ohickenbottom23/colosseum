@@ -5,7 +5,7 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 ## Status
 
 - [x] Phase 1: avatars
-- [ ] Phase 2: Plus, store, referrals, free Plus call
+- [x] Phase 2: Plus, store, referrals, free Plus call
 - [ ] Phase 3: over/under
 - [ ] Phase 4: multiple choice
 - [ ] Phase 5: repeat calls
@@ -34,3 +34,15 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 - `src/firebase.ts` reads `NEXT_PUBLIC_EMULATOR_PORTS` ("auth,firestore,functions"), defaulting to the usual 9099,8080,5001. Nothing changes unless you set it.
 - The two emulator test files read the hosts `emulators:exec` sets (`FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`) and `FUNCTIONS_EMULATOR_PORT`, again defaulting to the usual ports. `npm run test:rules` / `test:functions` work exactly as before.
 - Added a `dev-alt-ports` entry to `.claude/launch.json` (dev server on 3100 pointed at 9199/8180/5101). The firebase config files I used for the other ports (`firebase.overnight*.json`) are kept out of git.
+
+### Phase 2: Plus, store, referrals, free Plus call (done)
+
+- `plusOwned`, `freePlusCall`, `referredBy`, `referralCount` on users. Users still can't write their own doc at all, so these were already locked in the rules.
+- `buyPlus({ on })`: prototype only. Off also strips Plus gear from the avatar (so nobody keeps wearing gear they don't have) and stops their repeat calls.
+- `/plus` store matches mockup 03. **Decision:** the referral box says "Friends count once they sign up from your invite link." instead of the mockup's "once they join one of your arenas", since that's when it's counted.
+- **Decision (referrals):** arena and call links are shared by everyone in the arena, so they don't say who sent them. Share links now carry `r={your uid}` (`callInviteUrl` / `arenaInviteUrl` take an optional `from`). The app keeps `r` in localStorage through sign in and hands it to `ensureUser`, which only counts it when it's making a brand new account. Links shared before tonight don't have `r`, so they never count.
+- The store shows faces for referred friends it can see (people who share an arena with you). Anyone it can't see shows as a filled circle.
+- Home card "You have 1 free Plus call" with "Try it" (opens `/new?kind=overUnder`, built in phase 3).
+- Giving the free call back is in `finishCall`: voided, not `not_resolved`, the call has `usedFreePlusCall`, and the creator's `freePlusCall` is still this call's id (so it can't come back twice). Notification type `plus_back`. Using it happens in `createCall`, phase 3.
+- Account sheet on Record: "Colosseum Plus" link for free players, "Turn Plus off (testing)" for Plus players.
+- Tested: `npm test` (153), functions tests for Plus (buy on/off and gear stripping, referrals counted once, not for existing accounts, not for yourself or a made up uid). In the browser: Home card, store, Get Plus turns it on.

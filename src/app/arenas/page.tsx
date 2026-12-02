@@ -1,5 +1,7 @@
 "use client";
 
+import { auth } from "@/firebase";
+
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -119,7 +121,7 @@ function Arenas() {
         <div className="just-me">
           <p>It&apos;s just you in here. Bring your people.</p>
           <ShareButton
-            url={arenaInviteUrl(window.location.origin, arena.inviteCode)}
+            url={arenaInviteUrl(window.location.origin, arena.inviteCode, auth.currentUser?.uid)}
             text={`Join ${arena.name} on Colosseum`}
             label="Invite people"
             className="main"
@@ -205,7 +207,7 @@ function Arenas() {
       {arena && !justMe && (
         <div className="arena-actions">
           <ShareButton
-            url={arenaInviteUrl(window.location.origin, arena.inviteCode)}
+            url={arenaInviteUrl(window.location.origin, arena.inviteCode, auth.currentUser?.uid)}
             text={`Join ${arena.name} on Colosseum`}
             label="Invite people"
             className="secondary"

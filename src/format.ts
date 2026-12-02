@@ -73,12 +73,13 @@ export function callText(text: string): string {
   return text || REMOVED_TEXT;
 }
 
-// invite links. a call link carries the arena's invite code, so opening it also lets you join
-export function arenaInviteUrl(origin: string, inviteCode: string): string {
-  return `${origin}/join/${inviteCode}`;
+// invite links. a call link carries the arena's invite code, so opening it also lets you join.
+// from = who's sharing it (r=uid), so a brand new player who signs up from it counts as their friend
+export function arenaInviteUrl(origin: string, inviteCode: string, from?: string | null): string {
+  return `${origin}/join/${inviteCode}${from ? `?r=${from}` : ""}`;
 }
-export function callInviteUrl(origin: string, callId: string, inviteCode: string): string {
-  return `${origin}/call/${callId}?i=${inviteCode}`;
+export function callInviteUrl(origin: string, callId: string, inviteCode: string, from?: string | null): string {
+  return `${origin}/call/${callId}?i=${inviteCode}${from ? `&r=${from}` : ""}`;
 }
 
 // a server error's message for the screen. the Firebase SDK tacks the HTTP status

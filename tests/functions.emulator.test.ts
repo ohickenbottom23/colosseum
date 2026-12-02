@@ -911,3 +911,54 @@ describe("avatars", { timeout: 60000 }, () => {
     expect(Number(f.peakRank.integerValue)).toBe(3);
   });
 });
+
+// ---------- Colosseum Plus ----------
+
+async function userField(uid: string, field: string) {
+  const v = (await readDoc(`users/${uid}`)).fields[field];
+  if (!v) return undefined;
+  return v.booleanValue ?? v.stringValue ?? (v.integerValue !== undefined ? Number(v.integerValue) : v);
+}
+
+describe("Plus", { timeout: 60000 }, () => {
+  it("new players start without Plus and with their free Plus call", async () => {
+    const nora = await newPlayer("Nora");
+    expect(await userField(nora.uid, "plusOwned")).toBe(false);
+    expect(await userField(nora.uid, "freePlusCall")).toBe("unused");
+  });
+
+  it("buyPlus turns it on, and off again for testing, which takes off Plus gear", async () => {
+    const nora = await newPlayer("Nora");
+    expect(await callFunction("buyPlus", nora.token, {})).toEqual({ result: { plusOwned: true } });
+    expect(await userField(nora.uid, "plusOwned")).toBe(true);
+    await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["shades", "headband"] } });
+
+    expect(await callFunction("buyPlus", nora.token, { on: false })).toEqual({ result: { plusOwned: false } });
+    expect(await userField(nora.uid, "plusOwned")).toBe(false);
+    expect(await avatarItems(nora.uid)).toEqual(["headband"]);
+    expect(await callFunction("buyPlus", null, {})).toEqual({ error: "Sign in first" });
+  });
+
+  it("a brand new player from someone's link counts once, and existing players don't count", async () => {
+    const maya = await newPlayer("Maya");
+    const nora = await signIn("Nora");
+    await callFunction("ensureUser", nora.token, { timeZone: "America/Chicago", referrer: maya.uid });
+    // opening the app again (or another link) doesn't count again
+    await callFunction("ensureUser", nora.token, { timeZone: "America/Chicago", referrer: maya.uid });
+    expect(await userField(nora.uid, "referredBy")).toBe(maya.uid);
+    expect(await userField(maya.uid, "referralCount")).toBe(1);
+
+    // someone who already had an account doesn't count
+    const jake = await newPlayer("Jake");
+    await callFunction("ensureUser", jake.token, { timeZone: "America/Chicago", referrer: maya.uid });
+    expect(await userField(maya.uid, "referralCount")).toBe(1);
+
+    // you can't refer yourself, or someone who doesn't exist
+    const sam = await signIn("Sam");
+    await callFunction("ensureUser", sam.token, { timeZone: "America/Chicago", referrer: sam.uid });
+    expect(await userField(sam.uid, "referredBy")).toBeUndefined();
+    const ava = await signIn("Ava");
+    await callFunction("ensureUser", ava.token, { timeZone: "America/Chicago", referrer: "nobody-here" });
+    expect(await userField(ava.uid, "referredBy")).toBeUndefined();
+  });
+});

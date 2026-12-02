@@ -9,7 +9,7 @@ import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankRes
 import { tierForGlory } from "../../src/lib/ranks";
 import { applyGlory } from "../../src/lib/glory";
 import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, canRenameArena, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
-import { onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory, tokensText } from "../../src/lib/record";
+import { freeCallBackText, gearUnlockedText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory, tokensText } from "../../src/lib/record";
 import {
   canDelete,
   canResolve,
@@ -25,7 +25,8 @@ import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall 
 import { buildPreview } from "../../src/lib/previews";
 import { canDispute, canVote, disputeResult, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
 import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
-import { AvatarLook, checkAvatar, cleanAvatar, peakRankAfter, randomAvatar } from "../../src/lib/avatars";
+import { AvatarLook, checkAvatar, cleanAvatar, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
+import { freeCallComesBack, referrerFor } from "../../src/lib/plus";
 
 initializeApp();
 const db = getFirestore();
@@ -92,13 +93,18 @@ export const ensureUser = onCall(callable, async (request) => {
   const fromPhone = request.data?.timeZone; // checked in pickTimeZone, junk gets ignored
 
   const profileRef = db.doc(`profiles/${uid}`);
+  // who sent the invite link they signed up from (the app saves it from the link). checked below
+  const referrer = request.data?.referrer;
+  const referrerRef = typeof referrer === "string" && referrer && !referrer.includes("/") ? db.doc(`users/${referrer}`) : null;
 
   // transaction so two calls at once can't both create it or both get the grant
   const granted = await db.runTransaction(async (tx) => {
-    const [snap, profileSnap] = await Promise.all([tx.get(ref), tx.get(profileRef)]);
+    const [snap, profileSnap, referrerSnap] = await Promise.all([tx.get(ref), tx.get(profileRef), referrerRef ? tx.get(referrerRef) : null]);
     const now = Date.now();
 
     if (!snap.exists) {
+      // a brand new account from someone's invite link counts toward their Plus deal, once
+      const referredBy = referrerFor(uid, referrer, !!referrerSnap?.exists);
       const { timeZone } = pickTimeZone(null, fromPhone, 0, now);
       const user: User = {
         uid,
@@ -120,9 +126,14 @@ export const ensureUser = onCall(callable, async (request) => {
         streak: 0,
         avatar: randomAvatar(), // a random free look. they can change it on the avatar page
         peakRank: 1,
+        plusOwned: false,
+        freePlusCall: "unused", // everyone gets one over/under or multiple choice call to try Plus
+        referralCount: 0,
         createdAt: now,
       };
+      if (referredBy) user.referredBy = referredBy;
       tx.set(ref, user);
+      if (referredBy) tx.update(db.doc(`users/${referredBy}`), { referralCount: FieldValue.increment(1) });
       // their public profile, and the first point on their Glory chart
       tx.set(profileRef, profileOf(user));
       tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
@@ -208,6 +219,32 @@ export const saveAvatar = onCall(callable, async (request) => {
   });
 
   return { ok: true };
+});
+
+// turn Plus on or off. THIS IS A PROTOTYPE: there's no payment anywhere, the store's button
+// just calls this. { on: false } is the "Turn Plus off (testing)" switch. turning it off takes
+// off any Plus gear they're wearing, and stops their repeat calls
+export const buyPlus = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const uid = request.auth.uid;
+  const on = request.data?.on !== false;
+  const ref = db.doc(`users/${uid}`);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
+    const user = snap.data() as User;
+    if (on) {
+      tx.update(ref, { plusOwned: true });
+      return;
+    }
+    const avatar = user.avatar ? withoutPlusGear(user.avatar) : null;
+    tx.update(ref, avatar ? { plusOwned: false, avatar } : { plusOwned: false });
+    if (avatar) tx.set(db.doc(`profiles/${uid}`), profileOf({ ...user, avatar }));
+  });
+
+  if (!on) await stopRepeatsBy(uid);
+  return { plusOwned: on };
 });
 
 // make a new call. the creator backs a side while posting it, so the call, their pick,
@@ -526,7 +563,7 @@ function finishCall(
   missedResolve = false
 ) {
   // build each player's update first so nobody's record gets written twice
-  const updates = new Map<string, Record<string, number | boolean>>();
+  const updates = new Map<string, Record<string, number | boolean | string>>();
   for (const payout of payouts) {
     const user = call.users.get(payout.uid);
     if (!user) continue;
@@ -546,6 +583,18 @@ function finishCall(
     updates.set(payout.uid, fields);
     const moved = rankResult.gloryAfter - rankResult.gloryBefore;
     recordResult(tx, payout.uid, user, { ...user, ...fields }, ref.id, settledText(call.prediction.text, payout, stake, moved), rankResult);
+  }
+
+  // a call posted with someone's free Plus call that didn't count gives it back (unless they
+  // just didn't settle it in time). only if it's still this call's, so it can't come back twice
+  const reason = callUpdate.voidReason;
+  if (!counted && reason && freeCallComesBack(call.prediction, reason)) {
+    const creatorId = call.prediction.creatorId;
+    const creator = call.users.get(creatorId);
+    if (creator && creator.freePlusCall === ref.id) {
+      updates.set(creatorId, { ...updates.get(creatorId), freePlusCall: "unused" });
+      notify(tx, creatorId, "plus_back", freeCallBackText(reason), ref.id, Date.now());
+    }
   }
 
   if (missedResolve) {
@@ -689,7 +738,7 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
   }
 
   // build each player's update first so the creator's record only gets written once
-  const updates = new Map<string, Record<string, number | boolean>>();
+  const updates = new Map<string, Record<string, number | boolean | string>>();
   const payouts = payoutsAfterFlip(call.positions, prediction);
   for (const position of call.positions) {
     const user = call.users.get(position.uid);
@@ -784,6 +833,17 @@ export const voteOnDispute = onCall(callable, async (request) => {
 
   return { status };
 });
+
+// ---------- repeat calls ----------
+
+// stop every repeating call someone made (they turned Plus off). only the newest copy in a chain
+// has repeating on, so that's the one that gets switched off
+async function stopRepeatsBy(uid: string, arenaId?: string) {
+  let q = db.collection("predictions").where("creatorId", "==", uid).where("repeating", "==", true);
+  if (arenaId) q = q.where("arenaId", "==", arenaId);
+  const found = await q.get();
+  await Promise.all(found.docs.map((d) => d.ref.update({ repeating: false })));
+}
 
 // ---------- leaving and removing ----------
 

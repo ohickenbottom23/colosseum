@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { httpsCallable } from "firebase/functions";
-import { functions } from "@/firebase";
+import { functions, auth } from "@/firebase";
 import { useAuthUser, useMyArenas, useMyPositions, usePlayer, usePlayers } from "@/hooks";
 import { closeTimeFor, DeadlinePreset, deadlineFromPreset, NewCall, validateCloseTime, validateNewCall } from "@/lib/calls";
 import { DAILY_TOKENS, MAX_CALL_TEXT, MAX_LABEL } from "@/lib/constants";
@@ -196,7 +196,7 @@ function NewCallForm() {
 
     // phones only open the share sheet right after a tap. we just waited on the server, so it
     // might refuse. if it does (or there's no share sheet), the call page shows a share button
-    const url = callInviteUrl(window.location.origin, id, arena.inviteCode);
+    const url = callInviteUrl(window.location.origin, id, arena.inviteCode, auth.currentUser?.uid);
     if (!navigator.share) {
       router.push(`/call/${id}?share=1`);
       return;

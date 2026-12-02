@@ -75,6 +75,13 @@ Glory
 - A pick on a call about yourself gets 0 Glory either way (see Calls)
 - Leaderboard score = glory x (wins + 5) / (calls + 10), all time
 
+Colosseum Plus (`src/lib/plus.ts`)
+- A one-time $4.99 unlock (`plusOwned` on the user, only Cloud Functions set it). Plus never helps anyone win a call. It unlocks over/under and multiple choice calls, repeat calls, Plus avatar gear, and taunts and emotes in chat. Free players keep everything else.
+- It's a prototype: there's no payment anywhere. The store (`/plus`) calls `buyPlus`, which just turns it on, and says so under the button. "Turn Plus off (testing)" in the account sheet calls `buyPlus` with `{ on: false }`, which also takes off Plus gear and stops repeat calls. No ads, ever.
+- Anywhere a Plus feature is locked, tapping it opens the store.
+- Referrals: invite links carry who shared them (`r=uid`). A brand new account made from one saves `referredBy` and adds 1 to the sharer's `referralCount` (only in `ensureUser` when the account is first made, never for yourself). At 5 or more the store's button says "Get Plus · $1.99".
+- The free Plus call: everyone gets one over/under or multiple choice call without Plus (`freePlusCall`: `"unused"`, or the call id it went on; missing means unused). Plus owners never use it. Home shows "You have 1 free Plus call" until it's used. If that call is voided for any reason except the creator missing the settle window, it comes back (`finishCall`) with a bell notification.
+
 Avatars (`src/lib/avatars.ts`)
 - Every player has a simple cartoon avatar (GamePigeon style) instead of a profile photo. It's everywhere a face shows up.
 - Saved on the user as `avatar`: `skin` (fair, light, tan, brown, deep), `hair` (short, messy, buzz, curly, long) and `hairColor`, `eyes` (dot, happy, sly), `mouth` (smile, grin, smirk), `shirt` and `bg` from small fixed palettes, and `items` (gear ids).
@@ -141,7 +148,7 @@ Friends will try to cheat. Clients must never write glory, tokens, wins, calls, 
 
 In: Google sign-in, arenas and invite links, create a call, pick a side, resolve, Glory updates, leaderboard tab. The home screen shows open calls that still need your side.
 
-Not yet: activity feed, notifications, streaks, seasons, any monetization.
+Not yet: activity feed, seasons, real payments, ads (never).
 
 ## Open questions
 
@@ -157,7 +164,7 @@ Colors (CSS variables in `src/app/globals.css`, use the variables, not raw hex)
 - Garnet #73000A page background, deep garnet #5A0008 for panels and the nav, panel border #8A2A2F
 - Cream #F7F0E3 for cards, ink #2A0A0C for card text, muted #6B4E4A for quiet card text
 - Quiet text on the garnet background is #E6CFC9. Never the dark gray there, it disappears.
-- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the share toggle when on, the active tab's bar, the chat's send button, the border on a call card in chat, the outline on your own reactions, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
+- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the PLUS tag and the Plus store's title and border, the share toggle when on, the active tab's bar, the chat's send button, the border on a call card in chat, the outline on your own reactions, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
 - Wins and losses look different. On cream cards, wins are green #2E7D32 and losses garnet #73000A. On garnet, wins are gold and losses #E6CFC9. Keep the + and − signs and the words "Called it" / "Missed".
 - Disabled buttons are an outline, never a faded fill.
 - The "?" avatar for calls about a thing is a warm #8C6A2E circle.

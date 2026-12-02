@@ -3500,3 +3500,195 @@ a.sheet-link {
   font-weight: 700;
   text-decoration: none;
 }
+
+/* ---------- Plus store ---------- */
+.plus-hero {
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.plus-logo {
+  width: 64px;
+  height: auto;
+}
+
+h1.plus-title {
+  color: var(--gold);
+  font-size: 44px;
+  margin: 6px 0 8px;
+}
+
+.plus-price {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+
+.plus-sub {
+  color: var(--cream-muted);
+  font-size: 14px;
+  margin: 0;
+}
+
+ul.perks {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 6px 16px;
+  background: var(--cream);
+  color: var(--ink);
+  border-radius: 18px;
+}
+
+ul.perks li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(42, 10, 12, 0.1);
+}
+
+ul.perks li.perk-note {
+  display: block;
+  border-bottom: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.perk-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--garnet);
+  color: var(--gold);
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 17px;
+}
+
+.perk-title {
+  margin: 0;
+  font-weight: 800;
+}
+
+.perk-text {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.friend-deal {
+  border: 2px solid var(--gold);
+  background: var(--garnet-deep);
+  border-radius: 18px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+
+.friend-deal-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.friend-deal-top p {
+  margin: 0;
+  font-weight: 800;
+}
+
+.friend-count {
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 26px;
+  color: var(--gold);
+}
+
+.friend-faces {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+
+.friend-slot {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px dashed rgba(230, 207, 201, 0.45);
+}
+
+.friend-slot.filled {
+  border-style: solid;
+  background: var(--panel-border);
+}
+
+.friend-note {
+  margin: 0;
+  color: var(--cream-muted);
+  font-size: 13px;
+}
+
+.free-call-status {
+  background: #4a1015;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+  font-size: 14px;
+}
+
+.prototype-note {
+  text-align: center;
+  color: var(--cream-muted);
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.plus-owned {
+  text-align: center;
+  font-weight: 700;
+}
+
+/* the free Plus call card on Home */
+.free-plus-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 12px;
+  margin-bottom: 18px;
+  border: 2px solid var(--gold);
+  border-radius: 16px;
+  background: var(--garnet-deep);
+}
+
+.free-plus-card div {
+  flex: 1;
+  min-width: 0;
+}
+
+.free-plus-card p {
+  margin: 0;
+}
+
+.free-plus-title {
+  font-weight: 800;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.free-plus-text {
+  color: var(--cream-muted);
+  font-size: 13px;
+  margin-top: 2px !important;
+}
+
+a.button.small {
+  flex: none;
+  padding: 10px 16px;
+  font-size: 15px;
+}
+
+button.link-button.on-cream {
+  color: var(--muted);
+  text-align: left;
+}
