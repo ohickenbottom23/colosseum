@@ -11,6 +11,7 @@ import { canVote, votingEndsAt } from "@/lib/disputes";
 import { ChatMessage, Side } from "@/lib/types";
 import { CallRing, SelfTag } from "./ui/SplitRing";
 import SidePill from "./ui/SidePill";
+import { Face } from "./ui/Avatar";
 import { kindOf, sideColor, sideName, sidesOf } from "@/lib/kinds";
 import { flippedSide } from "@/lib/disputes";
 import { Prediction } from "@/lib/types";
@@ -38,7 +39,17 @@ export function voteChoices(call: Prediction): Side[] {
 const first = (name: string) => name.split(" ")[0];
 
 // "MAYA POSTED A CALL": the call, a small ring, when picks close, and YES / NO straight from the chat
-export function CallPostedCard({ message, myUid, nameOf }: { message: ChatMessage; myUid: string; nameOf: (uid: string) => string }) {
+export function CallPostedCard({
+  message,
+  myUid,
+  nameOf,
+  faceFor,
+}: {
+  message: ChatMessage;
+  myUid: string;
+  nameOf: (uid: string) => string;
+  faceFor?: (uid: string) => Face;
+}) {
   const callId = message.callId!;
   const call = useCalls([callId])[callId];
   const positions = useCallPositions([callId])[callId] ?? [];
@@ -62,7 +73,7 @@ export function CallPostedCard({ message, myUid, nameOf }: { message: ChatMessag
       <Link href={`/call/${call.id}`} className="chat-card-title">
         {call.text}
       </Link>
-      <CallRing call={call} positions={positions} now={now} />
+      <CallRing call={call} positions={positions} now={now} faceFor={faceFor} />
       <p className="chat-card-status one-line">{statusLine(call, picksCloseAt(call), now, nameOf(call.creatorId))}</p>
       {mine ? (
         <p className="chat-card-mine">

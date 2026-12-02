@@ -26,7 +26,7 @@ import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall 
 import { buildPreview } from "../../src/lib/previews";
 import { canDispute, canVote, disputeResult, disputeSideFor, flippedSide, isValidVote, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
 import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
-import { AvatarLook, checkAvatar, cleanAvatar, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
+import { AvatarLook, checkAvatar, cleanAvatar, gearForTier, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
 import { freeCallComesBack, plusCallAccess, referrerFor } from "../../src/lib/plus";
 import { buildOptions, isPlusKind, NewOption, sidesOf, validateKind } from "../../src/lib/kinds";
 import { copyTimes, nextPostAt, repeatStops, WEEK_MS } from "../../src/lib/repeats";
@@ -80,6 +80,12 @@ function recordResult(tx: Transaction, uid: string, before: User, after: User, c
   if (rank.after > rank.before) notify(tx, uid, "rank_up", rankUpText(rank.after), null, now);
   else if (rank.after < rank.before) notify(tx, uid, "rank_down", rankDownText(rank.after), null, now);
   else if (rank.onTheLine && !rank.onTheLineBefore) notify(tx, uid, "on_the_line", onTheLineText(rank.after), null, now);
+  // the first time their best rank reaches Champion or Legend, that rank's avatar gear unlocks
+  const peakBefore = before.peakRank ?? before.rankTier ?? 1;
+  for (let tier = peakBefore + 1; tier <= (after.peakRank ?? peakBefore); tier++) {
+    const gear = gearForTier(tier);
+    if (gear) notify(tx, uid, "gear_unlocked", gearUnlockedText(tier, gear.name), null, now);
+  }
 }
 
 // the app calls this every time it opens. makes the player record the first time,

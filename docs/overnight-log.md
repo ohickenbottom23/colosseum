@@ -10,7 +10,7 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 - [x] Phase 4: multiple choice
 - [x] Phase 5: repeat calls
 - [x] Phase 6: taunts and emotes
-- [ ] Phase 7: bell
+- [x] Phase 7: bell
 
 ## Notes as I go
 
@@ -109,3 +109,27 @@ How to test on other ports (your other project's emulators were on the usual one
 - Taunt cards render like mockup 13, on the sender's side of the chat.
 - Tested: rules (71, 5 new: Plus can send from the lists, nothing outside the lists, free players can't, nobody can give themselves Plus, delete your own). Browser: tray, sending BOW DOWN.
 - **Small gap:** person options on a multiple choice chat card show the stand-in face instead of the person's saved avatar (the chat card doesn't get the players list). Everything else on that card is right.
+
+### Phase 7: bell (done)
+
+- `gear_unlocked` is written in `recordResult` the first time `peakRank` passes Champion (laurel) or Legend (gold ring), once per tier, so dropping and climbing back never repeats it. `plus_back` was done in phase 2.
+- The bell shows the PLUS tile next to "Your free Plus call is back" and your avatar next to unlocked gear (mockup 16). Tapping the gear note opens `/avatar`.
+- Also fixed: person options on multiple choice chat cards now show people's saved avatars.
+- Tested: functions test (reaching Champion unlocks the laurel once, not again after a drop and climb back).
+
+## Wrap up
+
+Everything from the prompt is built and committed on `plus-and-avatars`. Not merged, not deployed, no Firebase or Cloud settings touched.
+
+Final run: `npm test` 180 passed, functions tests 72 passed, rules tests 71 passed, functions build clean, `next build` compiles.
+
+What's not done or worth knowing:
+- Open call previews (signed-out links) don't rebuild when someone changes their avatar. They catch up on the next pick or reaction.
+- The new `repeating + repeatNextAt` index is in `firestore.indexes.json` but not deployed. Deploy it with the functions or the hourly repeat job's query will fail in production.
+- I didn't do one last click-through of every screen as both a free and a Plus user at the very end. Each phase was checked in the browser as it was built (free: Home card, free over/under and multiple choice posts, locked repeat; Plus: store, repeat toggle, taunts).
+
+What to test first:
+1. Free user: Home "Try it", post an over/under, check the free call is used. Have the person it's about take it down, and the bell should say it's back.
+2. Multiple choice: post one, pick an option from another account, settle with the sheet, then dispute naming another option and vote.
+3. Plus: Get Plus, put on shades, turn on "Post this call every week", send BOW DOWN in chat. Then "Turn Plus off (testing)" and check the shades come off.
+4. Run `npm run test:functions` and `npm run test:rules` on your normal ports.

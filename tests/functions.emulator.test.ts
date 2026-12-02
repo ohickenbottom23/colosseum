@@ -1208,3 +1208,24 @@ describe("repeat calls", { timeout: 60000 }, () => {
     expect((await readDoc(`predictions/${second}`)).fields.repeating.booleanValue).toBe(false);
   });
 });
+
+// ---------- the bell: rank gear unlocked ----------
+
+describe("rank gear in the bell", { timeout: 60000 }, () => {
+  it("reaching Champion for the first time unlocks the laurel, and only once", async () => {
+    const ctx = await setUp();
+    // jake is a Centurion just under Champion, with a best rank of Centurion
+    await setRank(ctx.jake.uid, 399, 3, false);
+    await setUserFields(ctx.jake.uid, { peakRank: { integerValue: "3" } });
+    await playOne(ctx, 50, "no"); // jake wins with a big stake
+    expect((await rankOf(ctx.jake.uid)).rankTier).toBe(4);
+    expect(await userField(ctx.jake.uid, "peakRank")).toBe(4);
+    const texts = (await listDocs(`users/${ctx.jake.uid}/notifications`)).filter((n) => n.type === "gear_unlocked").map((n) => n.text);
+    expect(texts).toEqual(["You made Champion · The laurel is unlocked for your avatar"]);
+
+    // dropping and climbing back doesn't say it again
+    await setRank(ctx.jake.uid, 399, 3, false);
+    await playOne(ctx, 50, "no");
+    expect((await listDocs(`users/${ctx.jake.uid}/notifications`)).filter((n) => n.type === "gear_unlocked")).toHaveLength(1);
+  });
+});

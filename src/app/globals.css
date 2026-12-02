@@ -4315,3 +4315,18 @@ button.emote-button {
   font-size: 14px;
   font-weight: 700;
 }
+
+/* the PLUS tile next to "Your free Plus call is back" in the bell */
+.bell-icon.plus {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--gold);
+  color: var(--garnet);
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 12px;
+}

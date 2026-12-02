@@ -218,6 +218,7 @@ function Chat() {
                     myUid={authUser.uid}
                     nameOf={nameOf}
                     face={faceOf(m.uid, players)}
+                    faceFor={(u) => faceOf(u, players)}
                     startsRun={startsRun}
                     menuOpen={menuFor === m.id}
                     setMenuOpen={(open) => setMenuFor(open ? m.id : null)}
@@ -315,6 +316,7 @@ function ChatRow({
   myUid,
   nameOf,
   face,
+  faceFor,
   startsRun,
   menuOpen,
   setMenuOpen,
@@ -326,6 +328,7 @@ function ChatRow({
   myUid: string;
   nameOf: (uid: string) => string;
   face: ReturnType<typeof faceOf>;
+  faceFor: (uid: string) => ReturnType<typeof faceOf>;
   startsRun: boolean;
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
@@ -372,7 +375,7 @@ function ChatRow({
   if (!isText) {
     return (
       <div className="chat-row card-row" {...pressEvents}>
-        {message.kind === "call" && <CallPostedCard message={message} myUid={myUid} nameOf={nameOf} />}
+        {message.kind === "call" && <CallPostedCard message={message} myUid={myUid} nameOf={nameOf} faceFor={faceFor} />}
         {message.kind === "settled" && <SettledCard message={message} myUid={myUid} nameOf={nameOf} />}
         {message.kind === "dispute" && <DisputeCard message={message} myUid={myUid} memberIds={memberIds} nameOf={nameOf} />}
         {reactions}
