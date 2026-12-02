@@ -19,7 +19,10 @@ import { BackIcon } from "../../ui/Icons";
 import { SideFaces, subjectFace } from "../../CallCard";
 import { useAuthUser, usePlayer, usePlayers } from "@/hooks";
 import { callInviteUrl, callText, dayAndClock, formatGlory, resultLine, settleSummary, statusLine, timeLeft, voidReasonText, errorText } from "@/format";
-import { canDelete, canResolve, canTakeSide, picksCloseAt, previewIfRight } from "@/lib/resolve";
+import { canDelete, canResolve, canTakeSide, isAbout, picksCloseAt, previewIfRight } from "@/lib/resolve";
+import { isPlusKind, kindOf, settleLabel, sideHint, sideName, sidesOf } from "@/lib/kinds";
+import SidePill from "../../ui/SidePill";
+import { choiceClass, choiceStyle } from "../../ChatCards";
 import { DAILY_TOKENS, RESOLVE_WINDOW_MS } from "@/lib/constants";
 import { formatMultiplier, rankOutlook, sideMultiplier, tierForGlory } from "@/lib/ranks";
 import { Arena, Position, Prediction, PublicPreview, Side } from "@/lib/types";
@@ -55,7 +58,7 @@ export default function CallPage() {
   const [notFound, setNotFound] = useState(false);
   const [positions, setPositions] = useState<Position[]>([]);
 
-  const [side, setSide] = useState<Side | null>(sideFromLink === "yes" || sideFromLink === "no" ? sideFromLink : null);
+  const [side, setSide] = useState<Side | null>(sideFromLink); // checked against the call's sides below
   const [stake, setStake] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -150,6 +153,9 @@ export default function CallPage() {
   if (!authUser || !call) return <main><p>Loading...</p></main>;
 
   const nameOf = (u: string) => players.find((p) => p.uid === u)?.displayName ?? "Someone";
+  const kind = kindOf(call);
+  // a side from a link ("?side=yes") only counts if it's really one of this call's sides
+  if (side && !sidesOf(call).includes(side)) setSide(null);
   const about = call.subjectId ? nameOf(call.subjectId) : call.subjectLabel;
   const now = Date.now();
   const mine = positions.find((p) => p.uid === authUser.uid);
@@ -162,7 +168,7 @@ export default function CallPage() {
   const amount = Number(stake);
   const validStake = !!player && Number.isInteger(amount) && amount >= 1 && amount <= player.tokens;
   // a pick on a call about yourself wins tokens, never Glory
-  const isSelf = call.subjectId === authUser.uid;
+  const isSelf = isAbout(call, authUser.uid);
   const preview = side && validStake ? previewIfRight(positions, authUser.uid, side, amount, isSelf) : null;
 
   // what each side returns. once you've typed a stake it counts yours, like the real thing would
@@ -244,9 +250,17 @@ export default function CallPage() {
       <div className="call-who">
         <Avatar face={subjectFace(call, (u) => faceOf(u, players))} size={48} link />
         <div>
-          <p className="call-who-about">
-            About {call.subjectId ? <PersonLink uid={call.subjectId}>{about}</PersonLink> : about}
-          </p>
+          {/* Plus kinds say what they are */}
+          {isPlusKind(kind) && (
+            <p className="call-kind">
+              <span className="plus-tag">PLUS</span> {kind === "overUnder" ? "Over/under" : "Multiple choice"}
+            </p>
+          )}
+          {about && (
+            <p className="call-who-about">
+              About {call.subjectId ? <PersonLink uid={call.subjectId}>{about}</PersonLink> : about}
+            </p>
+          )}
           <p className="call-who-by">
             <PersonLink uid={call.creatorId}>{nameOf(call.creatorId)}</PersonLink> made this call{arena && <> in {arena.name}</>}
           </p>
@@ -254,6 +268,13 @@ export default function CallPage() {
       </div>
 
       <p className={call.text ? "call-big" : "call-big removed"}>{callText(call.text)}</p>
+      {/* the number on an over/under */}
+      {kind === "overUnder" && call.text && (
+        <div className="number-card">
+          <span className="label">The number</span>
+          <span className="number-card-value">{call.number}</span>
+        </div>
+      )}
       {call.status === "open" && (
         <div className="call-when">
           <span className="closes one-line">{statusLine(call, closeAt, now, nameOf(call.creatorId))}</span>
@@ -321,22 +342,25 @@ export default function CallPage() {
           <div className="field">
             <span>What happened? {timeLeft(call.deadline + RESOLVE_WINDOW_MS, now)} to settle</span>
             {!outcome ? (
-              <div className="chips">
-                <button type="button" className="chip big yes" onClick={() => setOutcome("yes")}>Yes</button>
-                <button type="button" className="chip big no" onClick={() => setOutcome("no")}>No</button>
+              <div className="settle-buttons">
+                {sidesOf(call).map((s) => (
+                  <button key={s} type="button" className={choiceClass(call, s)} style={choiceStyle(call, s)} onClick={() => setOutcome(s)}>
+                    {settleLabel(call, s)}
+                  </button>
+                ))}
               </div>
             ) : (
               <>
                 {/* nothing is saved until they confirm, and it says exactly what it'll do */}
                 <p className="settle-confirm">
-                  <strong>Settle as {outcome.toUpperCase()}?</strong>{" "}
+                  <strong>Settle as {sideName(call, outcome)}?</strong>{" "}
                   {settleSummary(call, positions, outcome, authUser.uid, nameOf)}
                 </p>
                 <p className="muted settle-note">
                   Glory updates right away. Anyone who picked a side can dispute it for 24 hours.
                 </p>
                 <button className="main" onClick={settleIt} disabled={settling}>
-                  {settling ? "Settling..." : `Settle as ${outcome.toUpperCase()}`}
+                  {settling ? "Settling..." : `Settle as ${sideName(call, outcome)}`}
                 </button>
                 <button className="secondary" onClick={() => setOutcome(null)} disabled={settling}>
                   Go back
@@ -359,7 +383,7 @@ export default function CallPage() {
       {mine ? (
         call.status === "open" && (
           <p className="picked">
-            You picked <strong>{mine.side.toUpperCase()}</strong> {mine.stake === 0 ? "with no stake" : `with ${mine.stake} tokens`}{" "}
+            You picked <SidePill call={call} side={mine.side} /> {mine.stake === 0 ? "with no stake" : `with ${mine.stake} tokens`}{" "}
             {mine.onSelf && <SelfTag />}
           </p>
         )
@@ -374,14 +398,15 @@ export default function CallPage() {
           <div className="field">
             <span>Your side</span>
             <div className="chips">
-              <button type="button" className={side === "yes" ? "chip big yes on" : "chip big yes"} onClick={() => setSide("yes")}>
-                Yes
-                {returnOf("yes") && <span className="sub">{returnOf("yes")}</span>}
-              </button>
-              <button type="button" className={side === "no" ? "chip big no on" : "chip big no"} onClick={() => setSide("no")}>
-                No
-                {returnOf("no") && <span className="sub">{returnOf("no")}</span>}
-              </button>
+              {(["yes", "no"] as Side[]).map((s) => (
+                <button key={s} type="button" className={side === s ? `chip big ${s} on` : `chip big ${s}`} onClick={() => setSide(s)}>
+                  {sideName(call, s)}
+                  {/* "1.6x return", or on an over/under "4 or fewer · 1.8x" */}
+                  {(sideHint(call, s) || returnOf(s)) && (
+                    <span className="sub">{[sideHint(call, s), sideHint(call, s) ? returnOf(s).replace(" return", "") : returnOf(s)].filter(Boolean).join(" · ")}</span>
+                  )}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -440,7 +465,7 @@ export default function CallPage() {
           {error && <p className="error">{error}</p>}
 
           <button className="main" onClick={backIt} disabled={!side || !stake || saving}>
-            {saving ? "Saving..." : !side ? "Pick a side" : validStake ? `Back ${side.toUpperCase()} with ${amount}` : `Back ${side.toUpperCase()}`}
+            {saving ? "Saving..." : !side ? "Pick a side" : validStake ? `Back ${sideName(call, side)} with ${amount}` : `Back ${sideName(call, side)}`}
           </button>
           <p className="muted small">You can&apos;t switch sides once you pick.</p>
         </div>

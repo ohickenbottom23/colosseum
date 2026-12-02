@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import SidePill from "../../ui/SidePill";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { collection, doc, onSnapshot, setDoc } from "firebase/firestore";
@@ -122,7 +123,7 @@ export default function ResultPage() {
       <div className="panel result-call">
         <p className="result-call-text">{call.text}</p>
         <p className="result-call-meta">
-          <span className={`side-pill ${call.outcome}`}>{call.outcome?.toUpperCase()}</span>{" "}
+          <SidePill call={call} side={call.outcome} />{" "}
           {call.disputeResult === "flipped" ? "Changed by a vote after a dispute" : `Settled by ${nameOf(call.creatorId)}`}
         </p>
       </div>

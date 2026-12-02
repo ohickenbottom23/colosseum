@@ -10,6 +10,8 @@ import { Position, Prediction, Side } from "@/lib/types";
 import { CallRing } from "./ui/SplitRing";
 import Avatar, { Face } from "./ui/Avatar";
 import { subjectFace } from "./CallCard";
+import { choiceClass, choiceStyle } from "./ChatCards";
+import { settleLabel, sideName, sidesOf } from "@/lib/kinds";
 
 // one of your calls past its deadline, on Home. "It happened" or "It didn't" shows what settling
 // it does to everyone's tokens first, and nothing is saved until you confirm
@@ -60,21 +62,21 @@ export default function SettleItCard({
 
       {!outcome ? (
         <div className="settle-buttons">
-          <button type="button" className="card-choice yes" onClick={() => setOutcome("yes")}>
-            It happened
-          </button>
-          <button type="button" className="card-choice no" onClick={() => setOutcome("no")}>
-            It didn&apos;t
-          </button>
+          {/* "It happened" / "It didn't", or "It went over" / "It went under" */}
+          {sidesOf(call).map((side) => (
+            <button key={side} type="button" className={choiceClass(call, side)} style={choiceStyle(call, side)} onClick={() => setOutcome(side)}>
+              {settleLabel(call, side)}
+            </button>
+          ))}
         </div>
       ) : (
         <div className="settle-inline">
           <p className="settle-confirm">
-            <strong>Settle as {outcome.toUpperCase()}?</strong> {settleSummary(call, positions, outcome, myUid, nameOf)}
+            <strong>Settle as {sideName(call, outcome)}?</strong> {settleSummary(call, positions, outcome, myUid, nameOf)}
           </p>
           <div className="card-actions">
             <button type="button" className="card-button" onClick={settle} disabled={saving}>
-              {saving ? "Settling..." : `Settle as ${outcome.toUpperCase()}`}
+              {saving ? "Settling..." : `Settle as ${sideName(call, outcome)}`}
             </button>
             <button type="button" className="link-button" onClick={() => setOutcome(null)} disabled={saving}>
               Go back

@@ -5,6 +5,7 @@ import { Position, Prediction, Side } from "@/lib/types";
 import Avatar, { Face } from "./ui/Avatar";
 import { CallRing, SelfTag } from "./ui/SplitRing";
 import { SideFaces } from "./CallCard";
+import { kindOf, sideName } from "@/lib/kinds";
 import TakeDown from "./TakeDown";
 import PersonLink from "./ui/PersonLink";
 import { CallReactions } from "./ui/Reactions";
@@ -28,7 +29,8 @@ export default function CalledOutCard({
   const mine = positions.find((p) => p.uid === myUid);
   const creatorSide = positions.find((p) => p.uid === call.creatorId)?.side;
   // "prove them wrong" means taking the other side from whoever made the call
-  const against: Side = creatorSide === "yes" ? "no" : "yes";
+  // (multiple choice has no "other side", so it just opens the call)
+  const against: Side | null = kindOf(call) === "multi" ? null : creatorSide === "yes" ? "no" : "yes";
   const closeAt = picksCloseAt(call);
   const canPick = !mine && now < closeAt;
   const status = statusLine(call, closeAt, now, nameOf(call.creatorId));
@@ -55,12 +57,12 @@ export default function CalledOutCard({
 
       <div className="card-actions">
         {canPick ? (
-          <Link href={`/call/${call.id}?side=${against}`} className="card-button">
-            Prove them wrong
+          <Link href={against ? `/call/${call.id}?side=${against}` : `/call/${call.id}`} className="card-button">
+            {against ? "Prove them wrong" : "Pick a side"}
           </Link>
         ) : mine ? (
           <p className="call-mine one-line">
-            You picked {mine.side.toUpperCase()} <SelfTag />
+            You picked {sideName(call, mine.side)} <SelfTag />
           </p>
         ) : (
           <p className="call-mine one-line">{status}</p>

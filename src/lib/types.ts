@@ -1,12 +1,15 @@
 import { ReactionType } from "./reactions";
 import { AvatarLook } from "./avatars";
+import { CallKind, CallOption } from "./kinds";
 // Firestore layout
 // users/{uid}
 // arenas/{arenaId}
 // predictions/{predictionId}
 // predictions/{predictionId}/positions/{uid}
 
-export type Side = "yes" | "no";
+// "yes" or "no" (OVER is "yes" and UNDER is "no" on an over/under), or an option's id ("a" to "d")
+// on a multiple choice call
+export type Side = string;
 
 export type PredictionStatus =
   | "open" // taking sides
@@ -19,7 +22,8 @@ export type VoidReason =
   | "no_takers" // nobody but the creator joined
   | "not_resolved" // creator missed the 48 hour window
   | "subject_killed" // the person it was about deleted it
-  | "member_left"; // the person who made it, or the person it was about, left the arena
+  | "member_left" // the person who made it, or the person it was about, left the arena
+  | "didnt_happen"; // multiple choice: the creator said none of the options happened
 
 export interface User {
   uid: string;
@@ -67,6 +71,9 @@ export interface Prediction {
   subjectId: string | null; // uid if it's about a person, null if it's about anything else
   subjectLabel: string | null; // what to show when subjectId is null, like "the weather"
   arenaId: string; // the arena it was posted to
+  kind?: CallKind; // missing means "yesNo" (every call from before Plus)
+  number?: number; // over/under: the number, always ending in .5
+  options?: CallOption[]; // multiple choice: 2 to 4 options
   deadline: number;
   status: PredictionStatus;
   outcome: Side | null;
@@ -80,6 +87,7 @@ export interface Prediction {
   // disputes. a call can be disputed once, in the 24 hours after it's settled
   disputedBy?: string;
   disputedAt?: number;
+  disputeSide?: Side; // what the disputer says really happened (always the other side on yes/no)
   votes?: Record<string, Side>; // uid -> what they say really happened. anyone in the arena can vote
   disputeResult?: "upheld" | "flipped"; // how the vote came out (a tie keeps the creator's result)
 }

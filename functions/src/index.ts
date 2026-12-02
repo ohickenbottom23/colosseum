@@ -16,6 +16,7 @@ import {
   deletePayouts,
   canTakeSide,
   hasNoTakers,
+  isAbout,
   playerAfter,
   refundAll,
   settle,
@@ -23,10 +24,11 @@ import {
 } from "../../src/lib/resolve";
 import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall } from "../../src/lib/calls";
 import { buildPreview } from "../../src/lib/previews";
-import { canDispute, canVote, disputeResult, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
+import { canDispute, canVote, disputeResult, disputeSideFor, flippedSide, isValidVote, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
 import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
 import { AvatarLook, checkAvatar, cleanAvatar, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
-import { freeCallComesBack, referrerFor } from "../../src/lib/plus";
+import { freeCallComesBack, plusCallAccess, referrerFor } from "../../src/lib/plus";
+import { buildOptions, isPlusKind, NewOption, sidesOf, validateKind } from "../../src/lib/kinds";
 
 initializeApp();
 const db = getFirestore();
@@ -268,6 +270,10 @@ export const createCall = onCall(callable, async (request) => {
   const arenaId = typeof data.arenaId === "string" ? data.arenaId : "";
   // when picks close: "halfway" (the default), "before" it settles, or a time they picked
   const closes: CloseChoice = data.closes === "before" || typeof data.closes === "number" ? data.closes : "halfway";
+  // yes/no (the default), or the Plus kinds: over/under with a number, multiple choice with options
+  const kind = data.kind ?? "yesNo";
+  const number = data.number;
+  const options = data.options;
 
   const uid = request.auth.uid;
   const now = Date.now();
@@ -277,7 +283,7 @@ export const createCall = onCall(callable, async (request) => {
     throw new HttpsError("invalid-argument", "Pick an arena");
   }
 
-  const problem = validateNewCall(call, uid, now);
+  const problem = validateNewCall(call, uid, now, kind === "multi" ? "multi" : "yesNo");
   if (problem) {
     throw new HttpsError("invalid-argument", problem);
   }
@@ -287,7 +293,7 @@ export const createCall = onCall(callable, async (request) => {
   if (closeProblem) {
     throw new HttpsError("invalid-argument", closeProblem);
   }
-  if (side !== "yes" && side !== "no") {
+  if (typeof side !== "string") {
     throw new HttpsError("invalid-argument", "Pick your side");
   }
 
@@ -306,6 +312,22 @@ export const createCall = onCall(callable, async (request) => {
       throw new HttpsError("invalid-argument", "That person isn't in this arena");
     }
 
+    // the kind of call: a real number on an over/under, 2 to 4 real options on multiple choice
+    const kindProblem = validateKind(kind, number, options, arena.memberIds);
+    if (kindProblem) throw new HttpsError("invalid-argument", kindProblem);
+    const newOptions = kind === "multi" ? (options as NewOption[]) : [];
+    // you can't be an option, same as you can't make a call about yourself
+    if (newOptions.some((o) => o.uid === uid)) throw new HttpsError("invalid-argument", "You can't make a call about yourself");
+    // person options show their first name, so look them up
+    const optionUids = newOptions.filter((o) => o.uid).map((o) => o.uid as string);
+    const optionUsers = optionUids.length ? await tx.getAll(...optionUids.map((u) => db.doc(`users/${u}`))) : [];
+    const firstName = (u: string) => ((optionUsers.find((d) => d.id === u)?.data() as User | undefined)?.displayName ?? "Someone").split(" ")[0];
+
+    // over/under and multiple choice need Plus, or their one free Plus call
+    const user = userSnap.data() as User;
+    const access = isPlusKind(kind) ? plusCallAccess(user) : null;
+    if (isPlusKind(kind) && !access) throw new HttpsError("permission-denied", "That kind of call needs Plus");
+
     const prediction: Prediction = {
       id: ref.id,
       text: call.text.trim(),
@@ -313,6 +335,7 @@ export const createCall = onCall(callable, async (request) => {
       subjectId: call.subjectId,
       subjectLabel: call.subjectLabel?.trim() ?? null,
       arenaId,
+      kind,
       deadline: call.deadline,
       status: "open",
       outcome: null,
@@ -321,17 +344,21 @@ export const createCall = onCall(callable, async (request) => {
       closesAt,
       resolvedAt: null,
     };
+    if (kind === "overUnder") prediction.number = number;
+    if (kind === "multi") prediction.options = buildOptions(newOptions, firstName);
+    if (access === "free") prediction.usedFreePlusCall = true;
+    if (!sidesOf(prediction).includes(side)) throw new HttpsError("invalid-argument", "Pick your side");
 
     // same checks as anyone picking a side (whole tokens, enough of them, picks still open),
     // except the creator can back their own call with 0, so running out never stops a post
-    const user = userSnap.data() as User;
     const sideProblem = canTakeSide(prediction, user, stake, false, now, true);
     if (sideProblem) throw new HttpsError("failed-precondition", sideProblem);
 
     const position: Position = { uid, predictionId: ref.id, arenaId, side: side as Side, stake, createdAt: now };
     tx.set(ref, prediction);
     tx.set(ref.collection("positions").doc(uid), position);
-    tx.update(userRef, { tokens: user.tokens - stake });
+    // the free Plus call is used up on this call (it comes back if the call doesn't count)
+    tx.update(userRef, access === "free" ? { tokens: user.tokens - stake, freePlusCall: ref.id } : { tokens: user.tokens - stake });
     // so the app can tell which arena is busiest (for picking a default arena)
     tx.update(db.doc(`arenas/${arenaId}`), { lastCallAt: now });
     // and the arena's chat gets a card people can pick a side from
@@ -357,8 +384,8 @@ export const takeSide = onCall(callable, async (request) => {
   if (!predictionId || predictionId.includes("/")) {
     throw new HttpsError("invalid-argument", "That call doesn't exist");
   }
-  if (side !== "yes" && side !== "no") {
-    throw new HttpsError("invalid-argument", "Pick yes or no");
+  if (typeof side !== "string") {
+    throw new HttpsError("invalid-argument", "Pick a side");
   }
 
   const uid = request.auth.uid;
@@ -385,12 +412,13 @@ export const takeSide = onCall(callable, async (request) => {
       throw new HttpsError("permission-denied", "You're not in this arena");
     }
 
+    if (!sidesOf(prediction).includes(side)) throw new HttpsError("invalid-argument", "Pick a side");
     const problem = canTakeSide(prediction, user, stake, positionSnap.exists, now);
     if (problem) throw new HttpsError("failed-precondition", problem);
 
     const position: Position = { uid, predictionId, arenaId: prediction.arenaId, side: side as Side, stake, createdAt: now };
-    // the person the call is about can pick a side on it too. it only ever moves their tokens
-    if (prediction.subjectId === uid) position.onSelf = true;
+    // the person the call is about (or an option on multiple choice) can pick too. it only ever moves their tokens
+    if (isAbout(prediction, uid)) position.onSelf = true;
     tx.set(positionRef, position);
     tx.update(userRef, { tokens: user.tokens - stake });
   });
@@ -652,8 +680,8 @@ export const resolveCall = onCall(callable, async (request) => {
   if (!predictionId || predictionId.includes("/")) {
     throw new HttpsError("invalid-argument", "That call doesn't exist");
   }
-  if (outcome !== "yes" && outcome !== "no") {
-    throw new HttpsError("invalid-argument", "Pick yes or no");
+  if (typeof outcome !== "string") {
+    throw new HttpsError("invalid-argument", "Pick what happened");
   }
 
   const uid = request.auth.uid;
@@ -665,6 +693,13 @@ export const resolveCall = onCall(callable, async (request) => {
 
     const problem = canResolve(call.prediction, uid, Date.now());
     if (problem) throw new HttpsError("failed-precondition", problem);
+
+    // multiple choice: "none" means none of the options happened, so everyone gets refunded
+    if (call.prediction.kind === "multi" && outcome === "none") {
+      voidCall(tx, ref, call, "didnt_happen");
+      return "void";
+    }
+    if (!sidesOf(call.prediction).includes(outcome)) throw new HttpsError("invalid-argument", "Pick what happened");
 
     // nobody else joined, so there's nothing to settle
     if (hasNoTakers(call.prediction, call.positions)) {
@@ -762,7 +797,7 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
   if (creator) updates.set(creatorId, { ...updates.get(creatorId), overruled: (creator.overruled ?? 0) + 1 });
   for (const [uid, fields] of updates) tx.update(db.doc(`users/${uid}`), fields);
 
-  const outcome: Side = prediction.outcome === "yes" ? "no" : "yes";
+  const outcome: Side = flippedSide(prediction);
   tx.update(ref, { status: "resolved", outcome, votes, disputeResult: "flipped", resolvedAt: Date.now() });
 
   // the chat hears the new result too
@@ -791,14 +826,17 @@ export const disputeCall = onCall(callable, async (request) => {
     if (problem) throw new HttpsError("failed-precondition", problem);
 
     const now = Date.now();
-    const votes = openingVotes(call.prediction, uid);
-    const disputed: Prediction = { ...call.prediction, status: "disputed", disputedBy: uid, disputedAt: now, votes };
+    // what they say really happened: the other side, or on multiple choice the option they pick
+    const disputeSide = disputeSideFor(call.prediction, request.data?.side);
+    if (!disputeSide) throw new HttpsError("invalid-argument", "Pick what really happened");
+    const votes = openingVotes(call.prediction, uid, disputeSide);
+    const disputed: Prediction = { ...call.prediction, status: "disputed", disputedBy: uid, disputedAt: now, votes, disputeSide };
     // in a two person arena both have already voted, so it's over right away (a tie, so the result stands)
     if (voteIsOver(disputed, members, now)) {
       finishVote(tx, ref, { ...call, prediction: disputed }, votes);
       return "finished";
     }
-    tx.update(ref, { status: "disputed", disputedBy: uid, disputedAt: now, votes });
+    tx.update(ref, { status: "disputed", disputedBy: uid, disputedAt: now, votes, disputeSide });
     // everyone in the arena votes, so the chat gets a card to vote from
     postToChat(tx, call.prediction.arenaId, { kind: "dispute", uid, callId: ref.id });
     return "disputed";
@@ -813,7 +851,6 @@ export const voteOnDispute = onCall(callable, async (request) => {
   const uid = request.auth.uid;
   const ref = db.doc(`predictions/${cleanCallId(request.data?.predictionId)}`);
   const side = request.data?.side;
-  if (side !== "yes" && side !== "no") throw new HttpsError("invalid-argument", "Pick yes or no");
 
   const status = await db.runTransaction(async (tx) => {
     const call = await loadCall(tx, ref);
@@ -821,6 +858,8 @@ export const voteOnDispute = onCall(callable, async (request) => {
     const members = await arenaMembers(tx, call.prediction.arenaId);
     const problem = canVote(call.prediction, uid, members.includes(uid), Date.now());
     if (problem) throw new HttpsError("failed-precondition", problem);
+    // the vote is between the creator's result and the disputer's, nothing else
+    if (!isValidVote(call.prediction, side)) throw new HttpsError("invalid-argument", "Pick what really happened");
 
     const votes = { ...call.prediction.votes, [uid]: side as Side };
     if (voteIsOver({ ...call.prediction, votes }, members, Date.now())) {
@@ -874,14 +913,14 @@ async function takeOutOfArena(arenaId: string, targetUid: string, byUid: string,
   let voided = 0;
   for (const doc of open.docs) {
     const p = doc.data() as Prediction;
-    if (p.creatorId !== targetUid && p.subjectId !== targetUid) continue;
+    if (p.creatorId !== targetUid && !isAbout(p, targetUid)) continue;
 
     // each in its own transaction, checking it's still open
     const did = await db.runTransaction(async (tx) => {
       const call = await loadCall(tx, doc.ref);
       if (!call || call.prediction.status !== "open") return false;
       // a call about someone who's gone gets its text wiped, like when they take it down
-      const about = call.prediction.subjectId === targetUid;
+      const about = isAbout(call.prediction, targetUid);
       finishCall(tx, doc.ref, call, refundAll(call.positions), false, {
         status: "void",
         voidReason: "member_left",

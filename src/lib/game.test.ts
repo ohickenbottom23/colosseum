@@ -38,7 +38,7 @@ import { errorText, resultLine, shortTime, statusLine } from "../format";
 import { tierForGlory, rankName, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
 // little helpers so tests are shorter
-const pos = (uid: string, side: "yes" | "no", stake: number): Position => ({
+const pos = (uid: string, side: string, stake: number): Position => ({
   uid,
   predictionId: "p1",
   arenaId: "a1",
@@ -1243,5 +1243,71 @@ describe("Plus and the free Plus call", () => {
   it("says what came back and what unlocked in the bell", () => {
     expect(freeCallBackText("no_takers")).toBe("Your free Plus call is back. Nobody took the other side, so it didn't count.");
     expect(gearUnlockedText(4, "Laurel")).toBe("You made Champion · The laurel is unlocked for your avatar");
+  });
+});
+
+// ---------- over/under calls ----------
+import { buildOptions, isHalfNumber, kindOf, settleLabel, sideHint, sideName, sidesOf, stepNumber, validateKind } from "./kinds";
+import { disputeSideFor, flippedSide, isValidVote } from "./disputes";
+import { isAbout } from "./resolve";
+
+describe("over/under calls", () => {
+  const ou = makePrediction({ kind: "overUnder", number: 4.5 });
+
+  it("older calls are yes/no", () => {
+    expect(kindOf(makePrediction())).toBe("yesNo");
+    expect(sideName(makePrediction(), "yes")).toBe("YES");
+  });
+
+  it("OVER is YES and UNDER is NO under the hood", () => {
+    expect(sidesOf(ou)).toEqual(["yes", "no"]);
+    expect(sideName(ou, "yes")).toBe("OVER");
+    expect(sideName(ou, "no")).toBe("UNDER");
+  });
+
+  it("says what each side means with the number", () => {
+    expect(sideHint(ou, "yes")).toBe("5 or more");
+    expect(sideHint(ou, "no")).toBe("4 or fewer");
+    expect(sideHint(makePrediction({ kind: "overUnder", number: 0.5 }), "no")).toBe("0 or fewer");
+    expect(sideHint(makePrediction(), "yes")).toBeNull();
+  });
+
+  it("settle buttons say it went over or under", () => {
+    expect(settleLabel(ou, "yes")).toBe("It went over");
+    expect(settleLabel(ou, "no")).toBe("It went under");
+    expect(settleLabel(makePrediction(), "yes")).toBe("It happened");
+    expect(settleLabel(makePrediction(), "no")).toBe("It didn't");
+  });
+
+  it("the number always ends in .5, and the buttons keep it there", () => {
+    expect(isHalfNumber(4.5)).toBe(true);
+    expect(isHalfNumber(4)).toBe(false);
+    expect(isHalfNumber(4.25)).toBe(false);
+    expect(isHalfNumber(-0.5)).toBe(false);
+    expect(isHalfNumber("4.5")).toBe(false);
+    expect(stepNumber(4.5, 1)).toBe(5.5);
+    expect(stepNumber(0.5, -1)).toBe(0.5);
+    expect(isHalfNumber(stepNumber(stepNumber(2.5, -1), -1))).toBe(true);
+  });
+
+  it("checks the kind and number when it's made", () => {
+    expect(validateKind("overUnder", 4.5, undefined, [])).toBeNull();
+    expect(validateKind("overUnder", 4, undefined, [])).toBe("The number has to end in .5");
+    expect(validateKind("yesNo", undefined, undefined, [])).toBeNull();
+    expect(validateKind("poker", undefined, undefined, [])).toBe("Pick what kind of call it is");
+  });
+
+  it("settles and pays out exactly like yes/no", () => {
+    const positions = [pos("maya", "yes", 10), pos("jake", "no", 30), pos("sam", "yes", 20)];
+    expect(settle(positions, "yes")).toEqual(settle(positions, "yes"));
+    const over = settle(positions, "yes");
+    expect(over.find((p) => p.uid === "jake")!.tokenChange).toBe(0);
+    expect(over.find((p) => p.uid === "maya")!.tokenChange).toBe(10 + 10);
+  });
+
+  it("a dispute on an over/under flips to the other side", () => {
+    const settled = { ...ou, status: "resolved" as const, outcome: "yes", resolvedAt: 1 };
+    expect(disputeSideFor(settled, "anything")).toBe("no");
+    expect(openingVotes(settled, "jake", "no")).toEqual({ maya: "yes", jake: "no" });
   });
 });

@@ -3495,8 +3495,8 @@ a.pill-link {
 
 a.sheet-link {
   display: block;
-  padding: 12px 0;
-  color: var(--ink);
+  padding: 4px 0;
+  color: var(--cream);
   font-weight: 700;
   text-decoration: none;
 }
@@ -3689,6 +3689,123 @@ a.button.small {
 }
 
 button.link-button.on-cream {
-  color: var(--muted);
   text-align: left;
+}
+
+/* ---------- Make a call: kinds ---------- */
+.kind-chips button.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 10px;
+  font-size: 14px;
+}
+
+.kind-chips .plus-tag {
+  font-size: 9px;
+  padding: 1px 5px;
+}
+
+.free-call-note {
+  background: #4a1015;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+.number-picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--garnet-deep);
+}
+
+button.step {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--cream);
+  border: 2px solid var(--panel-border);
+  font-size: 26px;
+  line-height: 1;
+}
+
+.the-number {
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 56px;
+  line-height: 1;
+  color: var(--gold);
+  min-width: 90px;
+  text-align: center;
+}
+
+/* ---------- Plus kinds on the call page and cards ---------- */
+.call-kind {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.number-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: var(--cream);
+  color: var(--ink);
+  border-radius: 16px;
+  padding: 10px 18px;
+  margin: 4px 0 14px;
+}
+
+.number-card .label {
+  color: var(--muted);
+  margin: 0;
+}
+
+.number-card-value {
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 44px;
+  line-height: 1.1;
+  color: var(--garnet);
+}
+
+/* more than two choices wrap onto a second row */
+.settle-buttons {
+  flex-wrap: wrap;
+}
+
+.settle-buttons button.card-choice {
+  min-width: 40%;
+}
+
+button.card-choice.option.on,
+button.card-choice.on {
+  box-shadow: 0 0 0 3px var(--cream), 0 0 0 5px var(--ink);
+}
+
+.chat-card-sides.options {
+  flex-wrap: wrap;
+}
+
+.chat-card-sides.options .card-choice {
+  min-width: 40%;
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 15px;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import SidePill from "./ui/SidePill";
 import Link from "next/link";
 import { formatGlory, shortTime, tokenProfit } from "@/format";
 import { settle } from "@/lib/resolve";
@@ -43,7 +44,7 @@ export default function WaitingList({
           return (
             <li key={c.id}>
               <button type="button" className="waiting-row" onClick={() => setOpenId(c.id)}>
-                {side && <span className={`side-pill ${side}`}>{side.toUpperCase()}</span>}
+                {side && <SidePill call={c} side={side} />}
                 <span className="waiting-title">{c.text}</span>
                 <span className="waiting-time">{c.deadline > now ? shortTime(c.deadline - now) : "Due"}</span>
                 <ChevronIcon />
@@ -57,7 +58,7 @@ export default function WaitingList({
         {call && mine && (
           <div className="waiting-sheet">
             <p className="waiting-mine">
-              You picked <span className={`side-pill ${mine.side}`}>{mine.side.toUpperCase()}</span>{" "}
+              You picked <SidePill call={call} side={mine.side} />{" "}
               {mine.stake === 0 ? "with no stake" : `with ${mine.stake} tokens`} {mine.onSelf && <SelfTag />}
             </p>
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { sideName } from "@/lib/kinds";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
@@ -249,7 +250,7 @@ function RecordRow({ row, now, creatorName }: { row: Row; now: number; creatorNa
   const { pick, call } = row;
   const result = pick.result;
   const counted = !!pick.rankResult && call.status !== "void";
-  const side = pick.side.toUpperCase();
+  const side = sideName(call, pick.side);
 
   // "NO · 20 tokens · 1.8x"
   const multiplier = result?.multiplier ?? (result?.won && pick.stake > 0 ? result.tokenChange / pick.stake : null);

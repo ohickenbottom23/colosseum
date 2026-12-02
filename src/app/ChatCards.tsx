@@ -10,6 +10,27 @@ import { picksCloseAt } from "@/lib/resolve";
 import { canVote, votingEndsAt } from "@/lib/disputes";
 import { ChatMessage, Side } from "@/lib/types";
 import { CallRing, SelfTag } from "./ui/SplitRing";
+import SidePill from "./ui/SidePill";
+import { kindOf, sideColor, sideName, sidesOf } from "@/lib/kinds";
+import { flippedSide } from "@/lib/disputes";
+import { Prediction } from "@/lib/types";
+
+// a YES / NO button (OVER / UNDER, or an option in its own color)
+export function choiceClass(call: Prediction, side: Side): string {
+  if (kindOf(call) === "multi") return "card-choice option";
+  return `card-choice ${side}`;
+}
+export function choiceStyle(call: Prediction, side: Side): React.CSSProperties | undefined {
+  if (kindOf(call) !== "multi") return undefined;
+  const i = sidesOf(call).indexOf(side);
+  return { background: sideColor(call, side), color: i >= 2 ? "var(--cream)" : "var(--on-side)" };
+}
+
+// what a dispute vote is between: the creator's result and the disputer's. yes before no
+export function voteChoices(call: Prediction): Side[] {
+  const both = [call.outcome as Side, flippedSide(call)];
+  return kindOf(call) === "multi" ? both : both.sort((a) => (a === "yes" ? -1 : 1));
+}
 
 // the cards the app posts in an arena's chat. each one reads its call live, so the ring,
 // the time left, and the buttons are always current
@@ -45,18 +66,17 @@ export function CallPostedCard({ message, myUid, nameOf }: { message: ChatMessag
       <p className="chat-card-status one-line">{statusLine(call, picksCloseAt(call), now, nameOf(call.creatorId))}</p>
       {mine ? (
         <p className="chat-card-mine">
-          You picked <span className={`side-pill ${mine.side}`}>{mine.side.toUpperCase()}</span> {mine.onSelf && <SelfTag />}
+          You picked <SidePill call={call} side={mine.side} /> {mine.onSelf && <SelfTag />}
         </p>
       ) : (
         picksOpen && (
           // tapping one opens the pick on the call page with that side chosen
-          <div className="chat-card-sides">
-            <Link href={`/call/${call.id}?side=yes`} className="card-choice yes">
-              YES
-            </Link>
-            <Link href={`/call/${call.id}?side=no`} className="card-choice no">
-              NO
-            </Link>
+          <div className={kindOf(call) === "multi" ? "chat-card-sides options" : "chat-card-sides"}>
+            {sidesOf(call).map((side) => (
+              <Link key={side} href={`/call/${call.id}?side=${side}`} className={choiceClass(call, side)} style={choiceStyle(call, side)}>
+                {sideName(call, side)}
+              </Link>
+            ))}
           </div>
         )
       )}
@@ -73,7 +93,7 @@ export function SettledCard({ message, myUid, nameOf }: { message: ChatMessage; 
   return (
     <div className="chat-card settled-card">
       <p className="chat-card-label">
-        Settled <span className={`side-pill ${message.outcome}`}>{message.outcome?.toUpperCase()}</span>
+        Settled {call ? <SidePill call={call} side={message.outcome} /> : <span className={`side-pill ${message.outcome}`}>{message.outcome?.toUpperCase()}</span>}
       </p>
       <Link href={`/call/${callId}`} className="chat-card-title">
         {call?.text || "A call"}
@@ -140,33 +160,33 @@ export function DisputeCard({
       {call.status === "disputed" ? (
         <>
           <p className="chat-card-status">
-            Settled {call.outcome?.toUpperCase()}. What really happened? · {Object.keys(votes).length} of {memberIds.length} voted ·{" "}
+            Settled {sideName(call, call.outcome)}. What really happened? · {Object.keys(votes).length} of {memberIds.length} voted ·{" "}
             {timeLeft(votingEndsAt(call), now)}
           </p>
           {myVote && (
             <p className="chat-card-mine">
-              You voted <span className={`side-pill ${myVote}`}>{myVote.toUpperCase()}</span>
+              You voted <SidePill call={call} side={myVote} />
             </p>
           )}
           {canIVote && !vote && (
+            // the vote is between the creator's result and the disputer's
             <div className="chat-card-sides">
-              <button type="button" className="card-choice yes" onClick={() => setVote("yes")}>
-                YES
-              </button>
-              <button type="button" className="card-choice no" onClick={() => setVote("no")}>
-                NO
-              </button>
+              {voteChoices(call).map((side) => (
+                <button key={side} type="button" className={choiceClass(call, side)} style={choiceStyle(call, side)} onClick={() => setVote(side)}>
+                  {sideName(call, side)}
+                </button>
+              ))}
             </div>
           )}
           {/* a vote can't be changed, so it asks first */}
           {canIVote && vote && (
             <div className="chat-card-confirm">
               <p>
-                Vote <strong>{vote.toUpperCase()}</strong>? You can&apos;t change it.
+                Vote <strong>{sideName(call, vote)}</strong>? You can&apos;t change it.
               </p>
               <div className="card-actions">
                 <button type="button" className="card-button" onClick={send} disabled={working}>
-                  {working ? "Voting..." : `Vote ${vote.toUpperCase()}`}
+                  {working ? "Voting..." : `Vote ${sideName(call, vote)}`}
                 </button>
                 <button type="button" className="link-button" onClick={() => setVote(null)} disabled={working}>
                   Go back
@@ -178,8 +198,8 @@ export function DisputeCard({
       ) : (
         <p className="chat-card-status">
           {call.disputeResult === "flipped"
-            ? `The vote changed it to ${call.outcome?.toUpperCase()}.`
-            : `The vote kept it as ${call.outcome?.toUpperCase()}.`}
+            ? `The vote changed it to ${sideName(call, call.outcome)}.`
+            : `The vote kept it as ${sideName(call, call.outcome)}.`}
         </p>
       )}
       {error && <p className="error">{error}</p>}

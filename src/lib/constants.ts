@@ -57,3 +57,8 @@ export const CHAT_PAGE = 50; // messages loaded at a time
 export const PLUS_PRICE = "$4.99";
 export const PLUS_FRIEND_PRICE = "$1.99"; // once you've brought enough friends
 export const FRIENDS_FOR_DEAL = 5;
+
+// multiple choice calls (Plus)
+export const MIN_OPTIONS = 2;
+export const MAX_OPTIONS = 4;
+export const MAX_OPTION_TEXT = 30;

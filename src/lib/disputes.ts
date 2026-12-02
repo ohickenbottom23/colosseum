@@ -1,7 +1,8 @@
 import { Payout, Position, Prediction, RankResult, Side } from "./types";
 import { DISPUTE_WINDOW_MS, VOTE_WINDOW_MS } from "./constants";
 import { applyGlory } from "./glory";
-import { Player, playerAfter, settle, tallyVotes } from "./resolve";
+import { Player, playerAfter, settle } from "./resolve";
+import { kindOf, otherSide, sidesOf } from "./kinds";
 
 // anyone who picked a side can dispute a settled call, for 24 hours after it's settled.
 // a call only gets one dispute
@@ -14,11 +15,30 @@ export function canDispute(call: Prediction, uid: string, pickedASide: boolean, 
   return null;
 }
 
+// what the disputer says really happened. on yes/no and over/under it's always the other side.
+// on multiple choice they pick which option (it has to be a real option, and not the result)
+export function disputeSideFor(call: Prediction, picked?: unknown): Side | null {
+  if (kindOf(call) !== "multi") return otherSide(call.outcome as Side);
+  if (typeof picked !== "string" || picked === call.outcome || !sidesOf(call).includes(picked)) return null;
+  return picked;
+}
+
 // the votes a dispute starts with: the creator settled it one way, and whoever disputed it
 // says the other. (if the creator disputes their own result, they're saying the other way)
-export function openingVotes(call: Prediction, disputerUid: string): Record<string, Side> {
-  const other: Side = call.outcome === "yes" ? "no" : "yes";
+export function openingVotes(call: Prediction, disputerUid: string, disputeSide?: Side): Record<string, Side> {
+  const other = disputeSide ?? otherSide(call.outcome as Side);
   return { [call.creatorId]: call.outcome as Side, [disputerUid]: other };
+}
+
+// what the result changes to if the vote overturns it. older disputes (before multiple choice)
+// don't have disputeSide saved, and those were always the other side
+export function flippedSide(call: Prediction): Side {
+  return call.disputeSide ?? otherSide(call.outcome as Side);
+}
+
+// a vote has to be for the creator's result or the disputer's, nothing else
+export function isValidVote(call: Prediction, side: unknown): side is Side {
+  return side === call.outcome || side === flippedSide(call);
 }
 
 export function votingEndsAt(call: Prediction): number {
@@ -44,13 +64,15 @@ export function voteIsOver(call: Prediction, memberIds: string[], now: number): 
 // how a finished vote comes out. it takes a majority to overturn the creator,
 // so a tie keeps their result
 export function disputeResult(call: Prediction): "upheld" | "flipped" {
-  const tally = tallyVotes(Object.values(call.votes ?? {}));
-  return tally === "void" || tally === call.outcome ? "upheld" : "flipped";
+  const votes = Object.values(call.votes ?? {});
+  const keep = votes.filter((v) => v === call.outcome).length;
+  const change = votes.filter((v) => v === flippedSide(call)).length;
+  return change > keep ? "flipped" : "upheld";
 }
 
-// everyone's payouts once the vote flips the result to the other side
+// everyone's payouts once the vote changes the result to the disputer's side
 export function payoutsAfterFlip(positions: Position[], call: Prediction): Payout[] {
-  return settle(positions, call.outcome === "yes" ? "no" : "yes");
+  return settle(positions, flippedSide(call));
 }
 
 // take back what the first result did to someone, then apply the flipped one

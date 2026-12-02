@@ -11,10 +11,17 @@ import { DAILY_TOKENS, MAX_CALL_TEXT, MAX_LABEL } from "@/lib/constants";
 import { canTakeSide } from "@/lib/resolve";
 import { defaultArena } from "@/lib/arenas";
 import { Prediction, Side } from "@/lib/types";
+import { CallKind, isHalfNumber, isPlusKind, sideHint, stepNumber } from "@/lib/kinds";
+import { plusCallAccess } from "@/lib/plus";
 import { callInviteUrl, dateAndClock, dayAndClock, errorText } from "@/format";
 import NewArenaForm from "../NewArenaForm";
 import Avatar from "../ui/Avatar";
 import { CloseIcon, PlusIcon } from "../ui/Icons";
+
+const KINDS: { value: CallKind; label: string }[] = [
+  { value: "yesNo", label: "Yes or no" },
+  { value: "overUnder", label: "Over/under" },
+];
 
 const PRESETS: { value: DeadlinePreset; label: string }[] = [
   { value: "tonight", label: "Tonight" },
@@ -51,6 +58,10 @@ function NewCallForm() {
 
   // "Call them out" on the leaderboard opens this with the arena and person filled in
   const [arenaId, setArenaId] = useState(params.get("arena") ?? "");
+  // what kind of call. "Try it" on the free Plus call card opens this on over/under
+  const kindParam = params.get("kind");
+  const [kind, setKind] = useState<CallKind>(kindParam === "overUnder" || kindParam === "multi" ? kindParam : "yesNo");
+  const [number, setNumber] = useState(4.5); // over/under: always ends in .5
   const [subjectId, setSubjectId] = useState(params.get("about") ?? ""); // "" = nobody yet, "other" = a label
   const [closeOption, setCloseOption] = useState<CloseOption>("halfway");
   const [customClose, setCustomClose] = useState(""); // "2026-12-05T18:00" from the time picker
@@ -74,6 +85,18 @@ function NewCallForm() {
 
   if (!authUser) return <main><p>Loading...</p></main>;
 
+  // over/under and multiple choice need Plus, or the free Plus call. no access opens the store
+  const access = player ? plusCallAccess(player) : null;
+  function pickKind(k: CallKind) {
+    setError("");
+    if (isPlusKind(k) && player && !access) {
+      router.push("/plus");
+      return;
+    }
+    setKind(k);
+    if (k !== "multi" && side && side !== "yes" && side !== "no") setSide(null);
+  }
+
   // the arena you picked, or until you pick, the one you used last (never one that's just you)
   const startOn = defaultArena(arenas, [...myPositions.values()]);
   const arena = arenas.find((a) => a.id === arenaId) ?? arenas.find((a) => a.id === startOn);
@@ -87,6 +110,9 @@ function NewCallForm() {
   const example = exampleFriend
     ? `${exampleFriend.displayName.split(" ")[0]} makes it to every 8am this week`
     : "The group chat picks a dinner spot by Friday";
+  const exampleCount = exampleFriend
+    ? `Flags ${exampleFriend.displayName.split(" ")[0]} pulls in Thursday's flag football game`
+    : "Texts in the group chat before noon";
 
   function pickArena(id: string) {
     setArenaId(id);
@@ -128,7 +154,11 @@ function NewCallForm() {
     };
 
     // check here for a quick answer. the server checks again for real
-    const problem = validateNewCall(call, authUser.uid, Date.now());
+    if (kind === "overUnder" && !isHalfNumber(number)) {
+      setError("The number has to end in .5");
+      return;
+    }
+    const problem = validateNewCall(call, authUser.uid, Date.now(), kind);
     if (problem) {
       setError(problem);
       return;
@@ -181,7 +211,15 @@ function NewCallForm() {
     setPosting(true);
     let id: string;
     try {
-      const res = await httpsCallable<object, { id: string }>(functions, "createCall")({ ...call, arenaId: arena.id, side, stake: amount, closes: closeChoice });
+      const res = await httpsCallable<object, { id: string }>(functions, "createCall")({
+        ...call,
+        arenaId: arena.id,
+        side,
+        stake: amount,
+        closes: closeChoice,
+        kind,
+        ...(kind === "overUnder" ? { number } : {}),
+      });
       id = res.data.id;
     } catch (err) {
       setError(errorText(err, "Something went wrong"));
@@ -232,16 +270,48 @@ function NewCallForm() {
       )}
 
       <form onSubmit={post} className="form">
+        <div className="field">
+          <span>What kind of call?</span>
+          <div className="chips one-row kind-chips">
+            {KINDS.map((k) => (
+              <button key={k.value} type="button" className={kind === k.value ? "chip on" : "chip"} onClick={() => pickKind(k.value)}>
+                {k.label}
+                {isPlusKind(k.value) && <span className="plus-tag">PLUS</span>}
+              </button>
+            ))}
+          </div>
+          {isPlusKind(kind) && access === "free" && (
+            <p className="free-call-note">
+              Using your <strong>1 free Plus call</strong>. If the call doesn&apos;t count, you get it back.
+            </p>
+          )}
+        </div>
+
         <label className="field">
-          <span>What&apos;s your call?</span>
+          <span>{kind === "overUnder" ? "What are you counting?" : "What's your call?"}</span>
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={MAX_CALL_TEXT}
-            rows={3}
-            placeholder={example}
+            rows={kind === "overUnder" ? 2 : 3}
+            placeholder={kind === "overUnder" ? exampleCount : example}
           />
         </label>
+
+        {kind === "overUnder" && (
+          <div className="field">
+            <span>The number</span>
+            <div className="number-picker">
+              <button type="button" className="step" onClick={() => setNumber(stepNumber(number, -1))} aria-label="Lower">
+                −
+              </button>
+              <span className="the-number">{number}</span>
+              <button type="button" className="step" onClick={() => setNumber(stepNumber(number, 1))} aria-label="Higher">
+                +
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="field">
           <span>Which arena?</span>
@@ -349,10 +419,12 @@ function NewCallForm() {
           <span>Your side</span>
           <div className="chips">
             <button type="button" className={side === "yes" ? "chip big yes on" : "chip big yes"} onClick={() => { setSide("yes"); setError(""); }}>
-              Yes
+              {kind === "overUnder" ? "Over" : "Yes"}
+              {kind === "overUnder" && <span className="sub">{sideHint({ kind, number }, "yes")}</span>}
             </button>
             <button type="button" className={side === "no" ? "chip big no on" : "chip big no"} onClick={() => { setSide("no"); setError(""); }}>
-              No
+              {kind === "overUnder" ? "Under" : "No"}
+              {kind === "overUnder" && <span className="sub">{sideHint({ kind, number }, "no")}</span>}
             </button>
           </div>
         </div>

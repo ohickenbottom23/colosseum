@@ -1,5 +1,6 @@
 import { hasNoTakers, settle } from "./lib/resolve";
 import { Position, Prediction, Side } from "./lib/types";
+import { sideName } from "./lib/kinds";
 
 // short times for one-line info: "45m", "13h", "3d". rounds down, and never less than 1m
 export function shortTime(ms: number): string {
@@ -19,8 +20,8 @@ export function timeLeft(time: number, now: number): string {
 // the one line that says where a call is at, word for word the same everywhere:
 // "Picks close in 13h", "Picks closed · settles in 1d", "Waiting on Maya to settle", "Settled · NO"
 export function statusLine(call: Prediction, closeAt: number, now: number, creatorName: string): string {
-  if (call.status === "resolved") return `Settled · ${call.outcome?.toUpperCase()}`;
-  if (call.status === "disputed") return `Disputed · ${call.outcome?.toUpperCase()}`;
+  if (call.status === "resolved") return `Settled · ${sideName(call, call.outcome)}`;
+  if (call.status === "disputed") return `Disputed · ${sideName(call, call.outcome)}`;
   if (call.status === "void") return "Didn't count";
   if (now < closeAt) return `Picks close in ${shortTime(closeAt - now)}`;
   if (now < call.deadline) return `Picks closed · settles in ${shortTime(call.deadline - now)}`;
@@ -64,6 +65,7 @@ export function voidReasonText(reason: string | null, creatorName: string): stri
   if (reason === "not_resolved") return `${creatorName} didn't settle it in time.`;
   if (reason === "subject_killed") return "The person it was about took it down.";
   if (reason === "member_left") return "Someone it depended on left the arena.";
+  if (reason === "didnt_happen") return `${creatorName} said none of the options happened.`;
   return "It didn't count.";
 }
 

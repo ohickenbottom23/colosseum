@@ -6,7 +6,7 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 
 - [x] Phase 1: avatars
 - [x] Phase 2: Plus, store, referrals, free Plus call
-- [ ] Phase 3: over/under
+- [x] Phase 3: over/under
 - [ ] Phase 4: multiple choice
 - [ ] Phase 5: repeat calls
 - [ ] Phase 6: taunts and emotes
@@ -46,3 +46,16 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 - Giving the free call back is in `finishCall`: voided, not `not_resolved`, the call has `usedFreePlusCall`, and the creator's `freePlusCall` is still this call's id (so it can't come back twice). Notification type `plus_back`. Using it happens in `createCall`, phase 3.
 - Account sheet on Record: "Colosseum Plus" link for free players, "Turn Plus off (testing)" for Plus players.
 - Tested: `npm test` (153), functions tests for Plus (buy on/off and gear stripping, referrals counted once, not for existing accounts, not for yourself or a made up uid). In the browser: Home card, store, Get Plus turns it on.
+
+### Phase 3: over/under (done)
+
+- `src/lib/kinds.ts` holds everything per kind (`sidesOf`, `sideName`, `sideHint`, `settleLabel`, `sideColor`, `validateKind`, the .5 number). `SidePill` draws a side. `Side` is now a plain string, since multiple choice uses option ids.
+- `createCall` takes `kind` and `number`, checks Plus or the free call on the server, and spends the free call (`freePlusCall = callId`, `usedFreePlusCall` on the call) in the same transaction. A failed post doesn't spend it.
+- `takeSide`, `resolveCall`, `disputeCall`, `voteOnDispute` now check sides against the call's own sides instead of hardcoded yes/no.
+- Disputes now save `disputeSide` (what the disputer says happened). On yes/no and over/under that's always the other side, so nothing changes there. Older disputes without it fall back to the other side.
+- Make a call: kind chips (Yes or no / Over/under PLUS), "Using your 1 free Plus call..." note, "What are you counting?", THE NUMBER with − and +, OVER / UNDER with "6 or more" / "5 or fewer".
+- **Decision:** the free-call note says "If the call doesn't count, you get it back." (the prompt's words) rather than the mockup's "If nobody takes the other side", since it also comes back when it's taken down or someone leaves.
+- **Decision:** over/under keeps the "Who's it about?" picker (mockup 08's call page says "About Squid", and calls about yourself are still blocked).
+- Every YES / NO on screen now goes through `sideName`: cards, call page, ring legend, chat cards (posted, settled, dispute votes), Record rows, Arena history, settle buttons, result screen, Waiting on results, dispute box, status line.
+- Tested: `npm test` (161), all functions tests (61, 6 new: free call spent once, Plus owners never spend it, number and side checks, UNDER wins the pot, free call back after a takedown with a bell note, not back after a missed settle), rules (66). In the browser: free user picks Over/under from Home's "Try it", posts, call page and chat card say OVER / UNDER.
+- **Not done here:** the signed-out shared link preview still says YES / NO for over/under. Fixed in phase 4 with options.

@@ -1,6 +1,7 @@
 import { formatMultiplier } from "@/lib/ranks";
 import { picksCloseAt } from "@/lib/resolve";
 import { Position, Prediction, Side } from "@/lib/types";
+import { sideName } from "@/lib/kinds";
 
 // YES vs NO as a ring: each side's share of the pot, with the pot in the middle, and a legend with
 // one row per side ("4 people · 80" and its multiplier). replaces the old split bar everywhere.
@@ -14,6 +15,8 @@ export default function SplitRing({
   state,
   outcome = null,
   big = false,
+  yesLabel = "YES",
+  noLabel = "NO",
 }: {
   yesCount: number;
   noCount: number;
@@ -22,6 +25,8 @@ export default function SplitRing({
   state: "open" | "closed" | "settled"; // open = picks still open
   outcome?: Side | null; // for settled calls
   big?: boolean; // the call page version (about 150px), cards are about 76px
+  yesLabel?: string; // "OVER" on an over/under
+  noLabel?: string; // "UNDER"
 }) {
   const pot = yesTotal + noTotal;
 
@@ -60,7 +65,7 @@ export default function SplitRing({
     return (
       <div className="ring-row">
         <span className={`ring-dot ${side}`} />
-        <span className="ring-side">{side.toUpperCase()}</span>
+        <span className="ring-side">{side === "yes" ? yesLabel : noLabel}</span>
         <span className="ring-meta">
           {people(count)}
           {count > 0 && ` · ${total}`}
@@ -72,7 +77,7 @@ export default function SplitRing({
 
   return (
     <div className={big ? "split-ring big" : "split-ring"}>
-      <div className="ring" role="img" aria-label={`YES ${yesCount} with ${yesTotal} tokens, NO ${noCount} with ${noTotal} tokens`}>
+      <div className="ring" role="img" aria-label={`${yesLabel} ${yesCount} with ${yesTotal} tokens, ${noLabel} ${noCount} with ${noTotal} tokens`}>
         <svg viewBox="0 0 100 100">
           <circle className="ring-track" cx="50" cy="50" r={r} />
           {yesLength > 0 && (
@@ -135,6 +140,8 @@ export function CallRing({ call, positions, now, big = false }: { call: Predicti
       state={ringState(call, now)}
       outcome={call.outcome}
       big={big}
+      yesLabel={sideName(call, "yes")}
+      noLabel={sideName(call, "no")}
     />
   );
 }

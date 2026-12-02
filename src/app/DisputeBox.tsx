@@ -4,7 +4,9 @@ import { useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "@/firebase";
 import { errorText, timeLeft } from "@/format";
-import { canDispute, canVote, votingEndsAt } from "@/lib/disputes";
+import { canDispute, canVote, flippedSide, votingEndsAt } from "@/lib/disputes";
+import { kindOf, sideName, sidesOf } from "@/lib/kinds";
+import { choiceClass, choiceStyle, voteChoices } from "./ChatCards";
 import { DISPUTE_WINDOW_MS } from "@/lib/constants";
 import { Position, Prediction, Side } from "@/lib/types";
 
@@ -27,6 +29,7 @@ export default function DisputeBox({
 }) {
   const [confirming, setConfirming] = useState(startOpen);
   const [vote, setVote] = useState<Side | null>(null);
+  const [disputeSide, setDisputeSide] = useState<Side | null>(null); // multiple choice: which option really won
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
 
@@ -49,10 +52,10 @@ export default function DisputeBox({
 
   // how a finished vote came out (a tie shows as "didn't count" above this)
   if (call.status === "resolved" && call.disputeResult === "upheld") {
-    return <p className="muted dispute-note">Disputed, and the vote kept it as {call.outcome?.toUpperCase()}.</p>;
+    return <p className="muted dispute-note">Disputed, and the vote kept it as {sideName(call, call.outcome)}.</p>;
   }
   if (call.status === "resolved" && call.disputeResult === "flipped") {
-    return <p className="muted dispute-note">Disputed, and the vote changed it to {call.outcome?.toUpperCase()}.</p>;
+    return <p className="muted dispute-note">Disputed, and the vote changed it to {sideName(call, call.outcome)}.</p>;
   }
 
   // a vote is going on
@@ -64,24 +67,27 @@ export default function DisputeBox({
       <div className="panel dispute">
         <p className="label">Disputed</p>
         <p>
-          {firstName(call.disputedBy ?? "")} said it went the other way. Everyone in the arena votes on what really
+          {firstName(call.disputedBy ?? "")} said it was {sideName(call, flippedSide(call))}, not {sideName(call, call.outcome)}. Everyone in the arena votes on what really
           happened. It takes a majority to change it, and a tie keeps {firstName(call.creatorId) === "You" ? "your" : `${firstName(call.creatorId)}'s`}{" "}
           result.
         </p>
 
         {!voteProblem && !vote && (
-          <div className="chips">
-            <button type="button" className="chip big yes" onClick={() => setVote("yes")}>Yes</button>
-            <button type="button" className="chip big no" onClick={() => setVote("no")}>No</button>
+          <div className="settle-buttons">
+            {voteChoices(call).map((side) => (
+              <button key={side} type="button" className={choiceClass(call, side)} style={choiceStyle(call, side)} onClick={() => setVote(side)}>
+                {sideName(call, side)}
+              </button>
+            ))}
           </div>
         )}
         {!voteProblem && vote && (
           <div className="form">
             <p>
-              Vote that it really was <strong>{vote.toUpperCase()}</strong>? You can&apos;t change your vote.
+              Vote that it really was <strong>{sideName(call, vote)}</strong>? You can&apos;t change your vote.
             </p>
             <button onClick={() => send("voteOnDispute", { side: vote })} disabled={working}>
-              {working ? "Voting..." : `Vote ${vote.toUpperCase()}`}
+              {working ? "Voting..." : `Vote ${sideName(call, vote)}`}
             </button>
             <button className="secondary" onClick={() => setVote(null)} disabled={working}>
               Go back
@@ -90,7 +96,7 @@ export default function DisputeBox({
         )}
         {myVote && (
           <p>
-            <strong>You voted {myVote.toUpperCase()}</strong>
+            <strong>You voted {sideName(call, myVote)}</strong>
             {/* the creator's vote is counted for them, the way they settled it */}
             {call.creatorId === myUid && call.disputedBy !== myUid && " (how you settled it)"}
           </p>
@@ -122,8 +128,29 @@ export default function DisputeBox({
             Dispute this result? Everyone in the arena gets 24 hours to vote on what really happened. It takes a majority
             to change it, and a tie keeps the result as it is. A call can only be disputed once.
           </p>
-          <button onClick={() => send("disputeCall", {})} disabled={working}>
-            {working ? "Starting the vote..." : "Start the vote"}
+          {/* on multiple choice, say which option you think really won */}
+          {kindOf(call) === "multi" && (
+            <div className="settle-buttons">
+              {sidesOf(call)
+                .filter((side) => side !== call.outcome)
+                .map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    className={disputeSide === side ? `${choiceClass(call, side)} on` : choiceClass(call, side)}
+                    style={choiceStyle(call, side)}
+                    onClick={() => setDisputeSide(side)}
+                  >
+                    {sideName(call, side)}
+                  </button>
+                ))}
+            </div>
+          )}
+          <button
+            onClick={() => send("disputeCall", kindOf(call) === "multi" ? { side: disputeSide } : {})}
+            disabled={working || (kindOf(call) === "multi" && !disputeSide)}
+          >
+            {working ? "Starting the vote..." : kindOf(call) === "multi" && !disputeSide ? "Pick what really happened" : "Start the vote"}
           </button>
           <button className="secondary" onClick={() => setConfirming(false)} disabled={working}>
             Go back

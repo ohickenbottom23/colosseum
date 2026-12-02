@@ -37,6 +37,12 @@ Calls
 - When picks close is chosen on Make a call: Halfway (the default), Right before (at the settle time), or a time they pick. It's saved on the call as `closesAt` when it's posted and never changes. It can't be after the settle time, and picks stay open at least 5 minutes. Calls from before this was a choice close halfway.
 - Posted to exactly one arena. Only its members can see it, pick a side, or react. A call about a person needs that person to be in the arena.
 
+Kinds of calls (`src/lib/kinds.ts`, `kind` on the call, missing means yes/no)
+- Yes or no: the normal one.
+- Over/under (Plus): what's being counted, plus a number that always ends in .5 (set with − and +) so there's no tie. OVER is saved as "yes" and UNDER as "no", so the pot, multipliers, Glory, settling, and disputes are exactly yes/no. Everywhere a side shows it says OVER / UNDER, with "5 or more" / "4 or fewer" where there's room. The number is labeled "THE NUMBER" (never "line"). Settle buttons say "It went over" / "It went under".
+- Every label for a side goes through `sideName`, `sideHint`, and `settleLabel`, and `SidePill` draws one, so new kinds only need changes there.
+- Plus kinds need Plus or the free Plus call, checked in `createCall` on the server.
+
 Playing
 - Stake any whole number of tokens you have. The stake comes out of your balance right away.
 - The creator backs their own call when posting, and that one pick can be 0 tokens, so running out never stops anyone making a call. Everyone else puts in at least 1. A 0 stake wins and loses no tokens and no Glory.
@@ -164,7 +170,7 @@ Colors (CSS variables in `src/app/globals.css`, use the variables, not raw hex)
 - Garnet #73000A page background, deep garnet #5A0008 for panels and the nav, panel border #8A2A2F
 - Cream #F7F0E3 for cards, ink #2A0A0C for card text, muted #6B4E4A for quiet card text
 - Quiet text on the garnet background is #E6CFC9. Never the dark gray there, it disappears.
-- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the PLUS tag and the Plus store's title and border, the share toggle when on, the active tab's bar, the chat's send button, the border on a call card in chat, the outline on your own reactions, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
+- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the PLUS tag and the Plus store's title and border, the number on Make an over/under, the share toggle when on, the active tab's bar, the chat's send button, the border on a call card in chat, the outline on your own reactions, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
 - Wins and losses look different. On cream cards, wins are green #2E7D32 and losses garnet #73000A. On garnet, wins are gold and losses #E6CFC9. Keep the + and − signs and the words "Called it" / "Missed".
 - Disabled buttons are an outline, never a faded fill.
 - The "?" avatar for calls about a thing is a warm #8C6A2E circle.

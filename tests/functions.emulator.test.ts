@@ -962,3 +962,88 @@ describe("Plus", { timeout: 60000 }, () => {
     expect(await userField(ava.uid, "referredBy")).toBeUndefined();
   });
 });
+
+// ---------- over/under calls and the free Plus call ----------
+
+async function overUnder(ctx: Awaited<ReturnType<typeof setUp>>, who: { token: string }, extra: object = {}) {
+  return callFunction("createCall", who.token, {
+    arenaId: ctx.arenaId,
+    text: "Flags pulled Thursday",
+    subjectId: ctx.jake.uid,
+    deadline: Date.now() + DAY,
+    side: "yes",
+    stake: 0,
+    kind: "overUnder",
+    number: 4.5,
+    ...extra,
+  });
+}
+
+async function bellTypes(uid: string): Promise<string[]> {
+  return (await listDocs(`users/${uid}/notifications`)).map((n) => n.type as string);
+}
+
+describe("over/under calls", { timeout: 60000 }, () => {
+  it("a free player posts one with their free Plus call, and can't post a second", async () => {
+    const ctx = await setUp();
+    const made = await overUnder(ctx, ctx.maya);
+    const callId = made.result.id;
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe(callId);
+    const call = (await readDoc(`predictions/${callId}`)).fields;
+    expect(call.kind.stringValue).toBe("overUnder");
+    expect(Number(call.number.doubleValue)).toBe(4.5);
+    expect(call.usedFreePlusCall.booleanValue).toBe(true);
+
+    expect(await overUnder(ctx, ctx.maya)).toEqual({ error: "That kind of call needs Plus" });
+  });
+
+  it("Plus owners post as many as they want and never use the free call", async () => {
+    const ctx = await setUp();
+    await callFunction("buyPlus", ctx.maya.token, {});
+    expect((await overUnder(ctx, ctx.maya)).result.id).toBeTruthy();
+    expect((await overUnder(ctx, ctx.maya)).result.id).toBeTruthy();
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe("unused");
+  });
+
+  it("the number has to end in .5, and the sides are OVER (yes) and UNDER (no)", async () => {
+    const ctx = await setUp();
+    expect(await overUnder(ctx, ctx.maya, { number: 4 })).toEqual({ error: "The number has to end in .5" });
+    expect(await overUnder(ctx, ctx.maya, { side: "a" })).toEqual({ error: "Pick your side" });
+    // a failed post doesn't use up the free call
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe("unused");
+    const callId = (await overUnder(ctx, ctx.maya)).result.id;
+    expect(await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "over", stake: 5 })).toEqual({ error: "Pick a side" });
+    expect(await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "no", stake: 5 })).toEqual({ result: { ok: true } });
+  });
+
+  it("settles like yes/no: UNDER wins the pot", async () => {
+    const ctx = await setUp();
+    const callId = (await overUnder(ctx, ctx.maya, { stake: 10 })).result.id;
+    const sam = await newPlayer("Sam");
+    await callFunction("joinArena", sam.token, { code: ctx.inviteCode });
+    await callFunction("takeSide", sam.token, { predictionId: callId, side: "no", stake: 10 });
+    await setDeadline(callId, Date.now() - 1000);
+    expect(await callFunction("resolveCall", ctx.maya.token, { predictionId: callId, outcome: "no" })).toEqual({ result: { status: "resolved" } });
+    expect(await tokensOf(sam.uid)).toBe(50 - 10 + 20);
+  });
+
+  it("the free call comes back (with a bell note) when the call doesn't count", async () => {
+    const ctx = await setUp();
+    const callId = (await overUnder(ctx, ctx.maya)).result.id;
+    // the person it's about takes it down
+    await callFunction("deleteCall", ctx.jake.token, { predictionId: callId });
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe("unused");
+    expect(await bellTypes(ctx.maya.uid)).toContain("plus_back");
+  });
+
+  it("but not when the creator lets it run out without settling", async () => {
+    const ctx = await setUp();
+    const callId = (await overUnder(ctx, ctx.maya)).result.id;
+    await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "no", stake: 5 });
+    await setDeadline(callId, Date.now() - 3 * DAY);
+    await callFunction("runSweep", ctx.maya.token, {});
+    expect((await readDoc(`predictions/${callId}`)).fields.voidReason.stringValue).toBe("not_resolved");
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe(callId);
+    expect(await bellTypes(ctx.maya.uid)).not.toContain("plus_back");
+  });
+});
