@@ -2,15 +2,15 @@ import { Position, Prediction, PublicPreview, User } from "./types";
 import { sideMultiplier } from "./ranks";
 import { picksCloseAt } from "./resolve";
 
-// a person on the public preview: first name and photo only. the uid is just there so a face
-// with no photo gets the same color it has in the app
-function previewFace(uid: string, users: Map<string, Pick<User, "displayName" | "photoURL">>) {
+// a person on the public preview: first name and avatar only. the uid is just there so someone
+// without a saved avatar gets the same stand-in they have in the app
+function previewFace(uid: string, users: Map<string, Pick<User, "displayName"> & { avatar?: User["avatar"] }>) {
   const user = users.get(uid);
-  return { uid, name: user?.displayName.split(" ")[0] ?? "Someone", photoURL: user?.photoURL ?? null };
+  return { uid, name: user?.displayName.split(" ")[0] ?? "Someone", avatar: user?.avatar ?? null };
 }
 
 // a person who picked a side, flagged if it's the person the call is about
-function pickFace(p: Position, users: Map<string, Pick<User, "displayName" | "photoURL">>) {
+function pickFace(p: Position, users: Map<string, Pick<User, "displayName"> & { avatar?: User["avatar"] }>) {
   const face = previewFace(p.uid, users);
   return p.onSelf ? { ...face, onSelf: true } : face;
 }
@@ -23,7 +23,7 @@ export function buildPreview(
   call: Prediction,
   arenaName: string,
   positions: Position[],
-  users: Map<string, Pick<User, "displayName" | "photoURL">>,
+  users: Map<string, Pick<User, "displayName"> & { avatar?: User["avatar"] }>,
   reactionCount: number
 ): PublicPreview | null {
   if (call.status !== "open" || !call.text) return null;

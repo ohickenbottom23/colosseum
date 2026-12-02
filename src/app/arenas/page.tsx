@@ -25,7 +25,7 @@ const NUMERALS = ["I", "II", "III", "IV", "V"];
 
 // a player's rank (the server fills this in for older players, this covers the moment before)
 const tierOf = (u: User) => u.rankTier ?? tierForGlory(u.glory);
-const faceOfUser = (u: User) => ({ uid: u.uid, name: u.displayName, photoURL: u.photoURL });
+const faceOfUser = (u: User) => ({ uid: u.uid, name: u.displayName, avatar: u.avatar });
 
 // the Arenas tab: one arena at a time. who's in it and how they rank, its settings, and every
 // call that's happened in it. reading ?arena= needs a Suspense wrapper, or Next can't build this

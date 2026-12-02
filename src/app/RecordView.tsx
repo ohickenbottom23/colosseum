@@ -102,16 +102,21 @@ export default function RecordView({ uid }: { uid: string | null }) {
         )}
         <h1>Record</h1>
         {isMe && (
-          <button type="button" className="icon-button" onClick={() => setSettingsOpen(true)} aria-label="Account settings">
-            <GearIcon />
-          </button>
+          <span className="record-actions">
+            <Link href="/avatar" className="pill-link">
+              Edit avatar
+            </Link>
+            <button type="button" className="icon-button" onClick={() => setSettingsOpen(true)} aria-label="Account settings">
+              <GearIcon />
+            </button>
+          </span>
         )}
       </div>
 
       {/* who it is, their rank, and how far to the next one */}
       <div className="panel record-you">
         <div className="record-face">
-          <Avatar face={{ uid: target, name: nameOf(target), photoURL: profile?.photoURL ?? null }} size={64} />
+          <Avatar face={{ uid: target, name: nameOf(target), avatar: profile?.avatar ?? null }} size={64} />
           <span className="record-shield">
             <RankShield tier={tier} size={28} onTheLine={stats?.onTheLine} />
           </span>
@@ -209,6 +214,9 @@ export default function RecordView({ uid }: { uid: string | null }) {
             <strong>{player?.displayName}</strong>
           </p>
           <p className="muted">Signed in with Google</p>
+          <Link href="/avatar" className="sheet-link">
+            Edit avatar
+          </Link>
           <button type="button" className="secondary" onClick={() => signOut(auth).then(() => router.replace("/"))}>
             Sign out
           </button>

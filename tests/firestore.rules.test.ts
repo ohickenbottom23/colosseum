@@ -35,8 +35,9 @@ beforeAll(async () => {
     projectId: "demo-colosseum",
     firestore: {
       rules: readFileSync("firestore.rules", "utf8"),
-      host: "127.0.0.1",
-      port: 8080,
+      // emulators:exec sets FIRESTORE_EMULATOR_HOST, so this follows the emulator wherever it is
+      host: (process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080").split(":")[0],
+      port: Number((process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080").split(":")[1]),
     },
   });
 });

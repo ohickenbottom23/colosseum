@@ -3310,3 +3310,193 @@ button.chat-send:disabled {
     animation: none;
   }
 }
+
+/* ---------- avatar builder ---------- */
+button.text-button {
+  width: auto;
+  padding: 6px;
+  background: none;
+  color: var(--cream);
+  font-weight: 800;
+  font-size: 17px;
+}
+
+button.text-button:disabled {
+  border: none;
+  color: var(--cream-muted);
+}
+
+.avatar-page .top-bar {
+  margin-top: -24px;
+}
+
+h1.avatar-title {
+  margin: 0;
+  font-size: 34px;
+}
+
+.avatar-preview {
+  display: flex;
+  justify-content: center;
+}
+
+.avatar-preview svg {
+  border-radius: 50%;
+}
+
+.avatar-caption {
+  text-align: center;
+  color: var(--cream-muted);
+  margin: 12px 0 18px;
+  font-size: 14px;
+}
+
+.avatar-tabs {
+  margin-bottom: 18px;
+}
+
+.avatar-section {
+  margin-bottom: 18px;
+}
+
+.avatar-section h2 {
+  margin: 0 0 10px;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.section-head .owned {
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+button.avatar-tile {
+  width: 100%;
+  padding: 0;
+  background: none;
+  color: var(--cream);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.avatar-tile-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  max-width: 76px;
+  border-radius: 16px;
+  background: var(--garnet-deep);
+  border: 3px solid transparent;
+}
+
+.avatar-tile-face svg {
+  border-radius: 50%;
+}
+
+button.avatar-tile.on .avatar-tile-face {
+  border-color: var(--gold);
+}
+
+.avatar-tile-name {
+  text-align: center;
+  line-height: 1.2;
+}
+
+.locked .avatar-tile-face svg {
+  opacity: 0.6;
+}
+
+.tile-shield {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+button.swatch {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(247, 240, 227, 0.25);
+}
+
+button.swatch.on {
+  border-color: var(--cream);
+  box-shadow: 0 0 0 2px var(--garnet), 0 0 0 4px var(--cream);
+}
+
+.avatar-note {
+  color: var(--cream-muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* the little gold PLUS tag on anything that needs Colosseum Plus */
+.plus-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--gold);
+  color: var(--garnet);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
+.plus-tag.on-tile {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+}
+
+.record-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* a quiet rounded link, like "Edit avatar" on Record */
+a.pill-link {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--garnet-deep);
+  color: var(--cream);
+  font-weight: 700;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.sheet-link {
+  display: block;
+  padding: 12px 0;
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}

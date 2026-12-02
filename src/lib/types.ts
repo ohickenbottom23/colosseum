@@ -1,4 +1,5 @@
 import { ReactionType } from "./reactions";
+import { AvatarLook } from "./avatars";
 // Firestore layout
 // users/{uid}
 // arenas/{arenaId}
@@ -23,7 +24,13 @@ export type VoidReason =
 export interface User {
   uid: string;
   displayName: string;
-  photoURL: string | null;
+  photoURL: string | null; // from Google. saved but never shown anymore, everyone has a cartoon avatar
+  avatar?: AvatarLook; // their cartoon avatar. only saveAvatar (and ensureUser, the first time) writes it
+  peakRank?: number; // the best rank they've ever had. only goes up, so rank gear stays unlocked
+  plusOwned?: boolean; // Colosseum Plus. only Cloud Functions set it (buyPlus)
+  freePlusCall?: string; // "unused", or the id of the call it was used on. missing counts as "unused"
+  referredBy?: string; // who invited them, if they made their account from someone's invite link
+  referralCount?: number; // how many brand new players signed up from their invite links
   glory: number;
   tokens: number;
   wins: number;
@@ -137,9 +144,9 @@ export interface ChatMessage {
 // previews/{callId}: what anyone with a shared call link can see before signing in.
 // written only by Cloud Functions, only while the call is open, and with only these fields
 export interface PreviewFace {
-  uid: string; // so a face with no photo gets its usual color
+  uid: string; // so someone without a saved avatar gets their usual stand-in
   name: string; // first name only
-  photoURL: string | null;
+  avatar: AvatarLook | null;
   onSelf?: boolean; // the person the call is about, on their own call
 }
 
@@ -159,7 +166,7 @@ export interface PublicPreview {
 export interface Profile {
   uid: string;
   name: string; // first name only
-  photoURL: string | null;
+  avatar: AvatarLook | null;
   glory: number;
   rankTier: number;
   onTheLine: boolean;

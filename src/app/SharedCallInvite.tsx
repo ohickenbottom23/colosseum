@@ -49,7 +49,7 @@ export default function SharedCallInvite({
               </>
             ) : (
               <>
-                <Avatar face={{ uid: `label:${preview.subjectLabel}`, name: preview.subjectLabel ?? "?", photoURL: null }} size={34} />
+                <Avatar face={{ uid: `label:${preview.subjectLabel}`, name: preview.subjectLabel ?? "?" }} size={34} />
                 <span>A call about {preview.subjectLabel}</span>
               </>
             )}

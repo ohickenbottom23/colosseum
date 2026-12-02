@@ -25,6 +25,7 @@ import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall 
 import { buildPreview } from "../../src/lib/previews";
 import { canDispute, canVote, disputeResult, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
 import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
+import { AvatarLook, checkAvatar, cleanAvatar, peakRankAfter, randomAvatar } from "../../src/lib/avatars";
 
 initializeApp();
 const db = getFirestore();
@@ -43,7 +44,7 @@ function profileOf(user: User): Profile {
   return {
     uid: user.uid,
     name: user.displayName.split(" ")[0],
-    photoURL: user.photoURL ?? null,
+    avatar: user.avatar ?? null,
     glory: user.glory,
     rankTier: user.rankTier ?? tierForGlory(user.glory),
     onTheLine: user.onTheLine ?? false,
@@ -117,6 +118,8 @@ export const ensureUser = onCall(callable, async (request) => {
         timeZoneChangedAt: now,
         bestWin: 0,
         streak: 0,
+        avatar: randomAvatar(), // a random free look. they can change it on the avatar page
+        peakRank: 1,
         createdAt: now,
       };
       tx.set(ref, user);
@@ -151,6 +154,9 @@ export const ensureUser = onCall(callable, async (request) => {
       updates.rankTier = tierForGlory(user.glory);
       updates.onTheLine = false;
     }
+    // players from before avatars get a random free one, and their best rank starts at their rank now
+    if (!user.avatar) updates.avatar = randomAvatar();
+    if (typeof user.peakRank !== "number") updates.peakRank = updates.rankTier ?? user.rankTier ?? tierForGlory(user.glory);
     if (tz.changed) {
       updates.timeZone = tz.timeZone;
       updates.timeZoneChangedAt = now;
@@ -172,7 +178,7 @@ export const ensureUser = onCall(callable, async (request) => {
     if (!profileSnap.exists) {
       tx.set(profileRef, profileOf({ ...user, ...updates }));
       tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
-    } else if (stats) {
+    } else if (stats || updates.avatar) {
       tx.set(profileRef, profileOf({ ...user, ...updates }));
     }
     if (granted > 0) notify(tx, uid, "tokens", tokensText(granted), null, now);
@@ -180,6 +186,28 @@ export const ensureUser = onCall(callable, async (request) => {
   });
 
   return { granted };
+});
+
+// save your avatar. every piece is checked here: Plus gear needs Plus, rank gear needs your best
+// rank to have reached it. the rules don't let the app write the user doc itself
+export const saveAvatar = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const uid = request.auth.uid;
+  const ref = db.doc(`users/${uid}`);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
+    const user = snap.data() as User;
+    const look = request.data?.avatar;
+    const problem = checkAvatar(look, { plusOwned: user.plusOwned, peakRank: user.peakRank ?? user.rankTier });
+    if (problem) throw new HttpsError("invalid-argument", problem);
+    const avatar = cleanAvatar(look as AvatarLook);
+    tx.update(ref, { avatar });
+    tx.set(db.doc(`profiles/${uid}`), profileOf({ ...user, avatar }));
+  });
+
+  return { ok: true };
 });
 
 // make a new call. the creator backs a side while posting it, so the call, their pick,
@@ -513,7 +541,8 @@ function finishCall(
     // a settled pick also moves their streak and best win, and goes on their record and in the bell
     const stake = call.positions.find((p) => p.uid === payout.uid)?.stake ?? 0;
     const stats = statsAfter({ bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 }, payout, stake);
-    const fields = { ...player, ...stats };
+    // their best rank ever only goes up (it unlocks rank gear for their avatar)
+    const fields = { ...player, ...stats, peakRank: peakRankAfter(user.peakRank, player.rankTier) };
     updates.set(payout.uid, fields);
     const moved = rankResult.gloryAfter - rankResult.gloryBefore;
     recordResult(tx, payout.uid, user, { ...user, ...fields }, ref.id, settledText(call.prediction.text, payout, stake, moved), rankResult);
@@ -669,7 +698,7 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
 
     const { player, rankResult } = redoResult(user, { result: position.result, rankResult: position.rankResult }, payout);
     const stats = statsAfterFlip({ bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 }, position.result, payout, position.stake);
-    const fields = { ...player, ...stats };
+    const fields = { ...player, ...stats, peakRank: peakRankAfter(user.peakRank, player.rankTier) };
     updates.set(position.uid, fields);
     const moved = rankResult.gloryAfter - rankResult.gloryBefore;
     const text = `A vote changed the result. ${settledText(call.prediction.text, payout, position.stake, moved)}`;

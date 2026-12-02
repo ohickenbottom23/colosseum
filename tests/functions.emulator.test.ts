@@ -5,9 +5,10 @@
 import { describe, it, expect } from "vitest";
 
 const PROJECT = "demo-colosseum";
-const AUTH = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1";
-const FUNCTIONS = `http://127.0.0.1:5001/${PROJECT}/us-central1`;
-const FIRESTORE = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents`;
+// emulators:exec sets these hosts. the functions port can be moved with FUNCTIONS_EMULATOR_PORT
+const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "127.0.0.1:9099"}/identitytoolkit.googleapis.com/v1`;
+const FUNCTIONS = `http://127.0.0.1:${process.env.FUNCTIONS_EMULATOR_PORT ?? 5001}/${PROJECT}/us-central1`;
+const FIRESTORE = `http://${process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080"}/v1/projects/${PROJECT}/databases/(default)/documents`;
 const DAY = 24 * 60 * 60 * 1000;
 
 // "owner" is the emulator's admin token, it skips the security rules.
@@ -845,5 +846,68 @@ describe("the app's posts in the arena chat", { timeout: 60000 }, () => {
     const { jake, callId, arenaId } = await settledThreeWay();
     await callFunction("disputeCall", jake.token, { predictionId: callId });
     expect(await chat(arenaId)).toContainEqual(expect.objectContaining({ kind: "dispute", uid: jake.uid, callId }));
+  });
+});
+
+// ---------- avatars ----------
+
+// set fields on a user directly (as the admin) to start from a known spot
+async function setUserFields(uid: string, fields: Record<string, unknown>) {
+  const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
+  await fetch(`${FIRESTORE}/users/${uid}?${mask}`, { method: "PATCH", headers: ADMIN, body: JSON.stringify({ fields }) });
+}
+
+const LOOK = { skin: "tan", hair: "short", hairColor: "#3B2618", eyes: "dot", mouth: "smile", shirt: "#F7F0E3", bg: "#5B8FC7", items: [] as string[] };
+
+async function avatarItems(uid: string): Promise<string[]> {
+  const f = (await readDoc(`users/${uid}`)).fields;
+  return (f.avatar.mapValue.fields.items.arrayValue.values ?? []).map((v: { stringValue: string }) => v.stringValue);
+}
+
+describe("avatars", { timeout: 60000 }, () => {
+  it("a new player gets a free avatar and a best rank of Recruit", async () => {
+    const nora = await newPlayer("Nora");
+    const f = (await readDoc(`users/${nora.uid}`)).fields;
+    expect(f.avatar.mapValue.fields.skin.stringValue).toBeTruthy();
+    expect(await avatarItems(nora.uid)).toEqual([]);
+    expect(Number(f.peakRank.integerValue)).toBe(1);
+    // and it's on their public profile
+    expect((await readDoc(`profiles/${nora.uid}`)).fields.avatar.mapValue.fields.skin.stringValue).toBeTruthy();
+  });
+
+  it("saves free gear, turns down Plus gear without Plus, and rank gear before the rank", async () => {
+    const nora = await newPlayer("Nora");
+    expect(await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["beanie"] } })).toEqual({ result: { ok: true } });
+    expect(await avatarItems(nora.uid)).toEqual(["beanie"]);
+
+    expect(await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["shades"] } })).toEqual({ error: "Shades needs Plus" });
+    expect(await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["laurel"] } })).toEqual({ error: "Laurel is earned by rank" });
+    expect(await avatarItems(nora.uid)).toEqual(["beanie"]);
+
+    // once their best rank reaches Champion, the laurel is theirs
+    await setUserFields(nora.uid, { peakRank: { integerValue: "4" } });
+    expect(await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["laurel"] } })).toEqual({ result: { ok: true } });
+  });
+
+  it("only takes the avatar fields it knows", async () => {
+    const nora = await newPlayer("Nora");
+    await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, glory: 9999 } });
+    const f = (await readDoc(`users/${nora.uid}`)).fields;
+    expect(f.avatar.mapValue.fields.glory).toBeUndefined();
+    expect(Number(f.glory.integerValue ?? f.glory.doubleValue)).toBe(100);
+  });
+
+  it("players from before avatars get one, and their best rank starts at their rank", async () => {
+    const nora = await newPlayer("Nora");
+    // make them look like an old player: no avatar or best rank yet, and already a Centurion
+    await fetch(`${FIRESTORE}/users/${nora.uid}?updateMask.fieldPaths=avatar&updateMask.fieldPaths=peakRank&updateMask.fieldPaths=rankTier`, {
+      method: "PATCH",
+      headers: ADMIN,
+      body: JSON.stringify({ fields: { rankTier: { integerValue: "3" } } }),
+    });
+    await callFunction("ensureUser", nora.token, { timeZone: "America/Chicago" });
+    const f = (await readDoc(`users/${nora.uid}`)).fields;
+    expect(f.avatar).toBeTruthy();
+    expect(Number(f.peakRank.integerValue)).toBe(3);
   });
 });

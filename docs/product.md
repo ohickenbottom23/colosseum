@@ -34,6 +34,10 @@ What makes it different:
 - Cold start: the app is useless with one user. Inviting friends has to be easy.
 - Retention: prediction apps spike and die. Still figuring out what brings people back every day.
 
+## Avatars
+
+Profile photos are gone. Everyone builds a simple cartoon avatar, so faces look consistent and nobody needs a good photo to feel included. Rank gear (laurel, gold ring) is the one thing in the app that shows off how good you are at a glance, and it can only be earned.
+
 ## Monetization (later, not V1)
 
 Never anything that touches tokens. Maybe cosmetics, private leagues, or a paid tier for big groups.

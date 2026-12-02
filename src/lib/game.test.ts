@@ -849,24 +849,26 @@ describe("disputing a settled call", () => {
   });
 });
 
+const OWEN_LOOK = { skin: "tan", hair: "short", hairColor: "#3B2618", eyes: "dot", mouth: "smile", shirt: "#F7F0E3", bg: "#5B8FC7", items: [] };
+
 describe("public previews of shared calls", () => {
   const open = makePrediction({ text: "Owen hits the gym 4 times this week", subjectId: "owen" });
   const positions = [pos("maya", "yes", 10), pos("jake", "no", 5)];
   const users = new Map([
-    ["owen", { displayName: "Owen Park", photoURL: "https://photo/owen" }],
-    ["maya", { displayName: "Maya Lee", photoURL: null }],
-    ["jake", { displayName: "Jake Kim", photoURL: null }],
+    ["owen", { displayName: "Owen Park", avatar: OWEN_LOOK }],
+    ["maya", { displayName: "Maya Lee" }],
+    ["jake", { displayName: "Jake Kim" }],
   ]);
 
   it("has the arena, the call, first names and faces, multipliers, and how many reactions", () => {
     expect(buildPreview(open, "Third Floor", positions, users, 3)).toEqual({
       arenaName: "Third Floor",
       text: "Owen hits the gym 4 times this week",
-      subject: { uid: "owen", name: "Owen", photoURL: "https://photo/owen" },
+      subject: { uid: "owen", name: "Owen", avatar: OWEN_LOOK },
       subjectLabel: null,
       closesAt: 5 * DAY, // halfway, since this call was made before close times were a choice
-      yes: { faces: [{ uid: "maya", name: "Maya", photoURL: null }], total: 10, multiplier: 1.5 },
-      no: { faces: [{ uid: "jake", name: "Jake", photoURL: null }], total: 5, multiplier: 3 },
+      yes: { faces: [{ uid: "maya", name: "Maya", avatar: null }], total: 10, multiplier: 1.5 },
+      no: { faces: [{ uid: "jake", name: "Jake", avatar: null }], total: 5, multiplier: 3 },
       reactions: 3,
     });
   });
@@ -948,10 +950,10 @@ describe("picking a side on a call about yourself", () => {
   });
 
   it("shows on the public preview so people can see which side they took", () => {
-    const users = new Map([["owen", { displayName: "Owen Park", photoURL: null }]]);
+    const users = new Map([["owen", { displayName: "Owen Park" }]]);
     const call = makePrediction({ text: "Owen goes to the gym", subjectId: "owen" });
     const preview = buildPreview(call, "Third Floor", [self], users, 0)!;
-    expect(preview.no.faces).toEqual([{ uid: "owen", name: "Owen", photoURL: null, onSelf: true }]);
+    expect(preview.no.faces).toEqual([{ uid: "owen", name: "Owen", avatar: null, onSelf: true }]);
   });
 });
 
@@ -1136,5 +1138,68 @@ describe("error messages", () => {
 
   it("uses the fallback for anything that isn't an error", () => {
     expect(errorText("nope", "Couldn't rename it")).toBe("Couldn't rename it");
+  });
+});
+
+// ---------- avatars ----------
+import { avatarFromUid, checkAvatar, gearForTier, peakRankAfter, randomAvatar, withoutPlusGear } from "./avatars";
+
+describe("avatars", () => {
+  const look = { skin: "tan", hair: "short", hairColor: "#3B2618", eyes: "dot", mouth: "smile", shirt: "#F7F0E3", bg: "#5B8FC7", items: [] as string[] };
+  const free = { plusOwned: false, peakRank: 1 };
+
+  it("a random new avatar is always a free one anybody can save", () => {
+    for (let i = 0; i < 50; i++) {
+      const a = randomAvatar();
+      expect(a.items).toEqual([]);
+      expect(checkAvatar(a, free)).toBeNull();
+    }
+  });
+
+  it("the stand-in for someone without one is the same every time", () => {
+    expect(avatarFromUid("maya")).toEqual(avatarFromUid("maya"));
+    expect(checkAvatar(avatarFromUid("maya"), free)).toBeNull();
+  });
+
+  it("free gear is fine for everyone", () => {
+    expect(checkAvatar({ ...look, items: ["headband"] }, free)).toBeNull();
+    expect(checkAvatar({ ...look, items: ["beanie"] }, free)).toBeNull();
+  });
+
+  it("Plus gear needs Plus", () => {
+    expect(checkAvatar({ ...look, items: ["shades"] }, free)).toBe("Shades needs Plus");
+    expect(checkAvatar({ ...look, items: ["shades", "chain", "cap_back"] }, { plusOwned: true, peakRank: 1 })).toBeNull();
+  });
+
+  it("rank gear needs your best rank to have reached it, and Plus doesn't buy it", () => {
+    expect(checkAvatar({ ...look, items: ["laurel"] }, { plusOwned: true, peakRank: 3 })).toBe("Laurel is earned by rank");
+    expect(checkAvatar({ ...look, items: ["laurel"] }, { plusOwned: false, peakRank: 4 })).toBeNull();
+    expect(checkAvatar({ ...look, items: ["ring"] }, { plusOwned: false, peakRank: 4 })).toBe("Gold ring is earned by rank");
+    expect(checkAvatar({ ...look, items: ["ring", "laurel"] }, { plusOwned: false, peakRank: 5 })).toBeNull();
+  });
+
+  it("turns down junk, repeats, and two hats", () => {
+    expect(checkAvatar(null, free)).not.toBeNull();
+    expect(checkAvatar({ ...look, skin: "green" }, free)).toBe("Pick a skin tone");
+    expect(checkAvatar({ ...look, bg: "#000000" }, free)).toBe("Pick a background");
+    expect(checkAvatar({ ...look, items: ["crown"] }, free)).toBe("That gear isn't allowed");
+    expect(checkAvatar({ ...look, items: ["beanie", "beanie"] }, free)).toBe("That gear isn't allowed");
+    expect(checkAvatar({ ...look, items: ["beanie", "headband"] }, free)).toBe("Only one thing on your head at a time");
+  });
+
+  it("your best rank only goes up", () => {
+    expect(peakRankAfter(undefined, 2)).toBe(2);
+    expect(peakRankAfter(4, 2)).toBe(4);
+    expect(peakRankAfter(4, 5)).toBe(5);
+  });
+
+  it("knows which gear each rank unlocks", () => {
+    expect(gearForTier(4)?.id).toBe("laurel");
+    expect(gearForTier(5)?.id).toBe("ring");
+    expect(gearForTier(3)).toBeNull();
+  });
+
+  it("turning Plus off takes off only the Plus gear", () => {
+    expect(withoutPlusGear({ ...look, items: ["shades", "laurel", "chain"] }).items).toEqual(["laurel"]);
   });
 });

@@ -273,7 +273,7 @@ function NewCallForm() {
                 className={subjectId === p.uid ? "face-choice on" : "face-choice"}
                 onClick={() => setSubjectId(p.uid)}
               >
-                <Avatar face={{ uid: p.uid, name: p.displayName, photoURL: p.photoURL }} size={52} />
+                <Avatar face={{ uid: p.uid, name: p.displayName, avatar: p.avatar }} size={52} />
                 <span>{p.displayName.split(" ")[0]}</span>
               </button>
             ))}

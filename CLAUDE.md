@@ -75,6 +75,14 @@ Glory
 - A pick on a call about yourself gets 0 Glory either way (see Calls)
 - Leaderboard score = glory x (wins + 5) / (calls + 10), all time
 
+Avatars (`src/lib/avatars.ts`)
+- Every player has a simple cartoon avatar (GamePigeon style) instead of a profile photo. It's everywhere a face shows up.
+- Saved on the user as `avatar`: `skin` (fair, light, tan, brown, deep), `hair` (short, messy, buzz, curly, long) and `hairColor`, `eyes` (dot, happy, sly), `mouth` (smile, grin, smirk), `shirt` and `bg` from small fixed palettes, and `items` (gear ids).
+- Gear: free (headband, beanie), Plus (backwards cap, shades, gold chain, gladiator helmet), and earned by rank (laurel at Champion, gold ring at Legend). Rank gear can never be bought. One thing on your head at a time.
+- `peakRank` on the user is their best rank ever. It only goes up, so rank gear stays unlocked after a drop. The settle and vote paths raise it.
+- New players get a random free avatar in `ensureUser`. Players from before avatars get one (and `peakRank` from their rank) the next time they open the app.
+- The builder is `/avatar` (Skin, Hair, Face, Gear, Colors), opened from "Edit avatar" on Record and the account sheet. It saves through `saveAvatar`, which checks every piece on the server (`checkAvatar`). Locked Plus gear opens the store.
+
 Ranks (logic in `src/lib/ranks.ts`, tiers in `RANKS` in `src/lib/constants.ts`)
 - I Recruit 100, II Gladiator 150, III Centurion 250, IV Champion 400, V Legend 600 (the number is the Glory floor)
 - Crossing a higher rank's floor ranks you up right away (it can skip ranks)
@@ -123,6 +131,7 @@ Friends will try to cheat. Clients must never write glory, tokens, wins, calls, 
 - Taking a side (deducting tokens and writing the position) happens in one transaction
 - Settling, voiding, and the daily grant happen in Cloud Functions
 - Firestore rules block clients from editing those fields
+- `avatar`, `peakRank`, and every Plus field on the user are written only by Cloud Functions (users can't write their own doc at all)
 - Membership lives in two places that change together, only in Cloud Functions: `arenas/{id}.memberIds` and `users/{uid}.arenaIds`. The rules check `arenaIds` on your own user doc.
 - Players: you can read your own record and the records of people who share an arena with you, nobody else's. The app asks for exactly those (`usePlayers`: `arenaIds array-contains-any` your arenas), since the rules turn down any wider query.
 - Firestore rules: only members of a call's arena can read the call, its sides, and its reactions. Only an arena's members can read or send in its chat. Queries must filter by `arenaId` (home uses `arenaId in [your arenas]`), or the rules turn them down.
@@ -161,7 +170,7 @@ Type
 - Section labels (`h2`, `.label`, form field labels) are Inter 800, 12px, letterspaced, all caps
 
 Pieces (in `src/app/ui/`, reuse these instead of rebuilding them)
-- `Avatar`: Google profile photo, falling back to initials on a colored circle (the color comes from the uid)
+- `Avatar`: the person's cartoon avatar, drawn as an inline SVG from `avatar` on their user (`AvatarArt` is just the drawing). Someone without one saved gets a stand-in made from their uid. Google photos are never shown
 - `AvatarStack`: overlapping faces with "+N"
 - `SplitRing`: YES vs NO as a ring (YES #5B8FC7, NO #F2A65A, a small gap between), the pot in the middle with "POT" under it, and a legend row per side: dot, YES/NO, "4 people · 80", and the multiplier. About 76px on cards, 150px on the call page. `CallRing` builds it from a call's picks, and `SelfTag` is the "On yourself" tag
 - `RankShield`: shield with a Roman numeral, dashed when on the line

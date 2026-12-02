@@ -4,7 +4,7 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 
 ## Status
 
-- [ ] Phase 1: avatars
+- [x] Phase 1: avatars
 - [ ] Phase 2: Plus, store, referrals, free Plus call
 - [ ] Phase 3: over/under
 - [ ] Phase 4: multiple choice
@@ -16,3 +16,21 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 
 - Started from main at f507a58. `npm test` 139 passing, functions build clean, typecheck clean.
 - Committed the mockups, the overnight prompt, the full logo files and the `.gitignore` change that were sitting uncommitted, so the branch has everything the plan points at.
+
+### Phase 1: avatars (done)
+
+- `src/lib/avatars.ts` has the look, palettes, gear, `checkAvatar`, `randomAvatar`, `avatarFromUid`, `peakRankAfter`. `Avatar` in `src/app/ui/` is the SVG port of `avatar-reference.py`. `Face` is now `{ uid, name, avatar }`, so every existing face switched over in one go. Nothing shows Google photos anymore (`photoURL` is still saved on users, just never shown).
+- `profiles/{uid}` and `previews/{callId}` carry `avatar` instead of `photoURL`.
+- **Decision:** existing users get their avatar (and `peakRank` from their current rank) inside `ensureUser` the next time they open the app, instead of a one-off script. Nothing to run by hand, and it can't miss anyone. Until then they show a stand-in drawn from their uid, so nobody is ever faceless.
+- **Decision:** someone without a saved avatar shows a stand-in look made from their uid (always the same one), instead of initials.
+- `saveAvatar` checks every field and gear piece on the server. The rules already blocked all client writes to user docs, so `avatar` was locked down without a rules change.
+- `peakRank` is raised in `finishCall` and `finishVote` (where rank can change).
+- One thing on your head at a time (headband, beanie, cap, helmet), so hats don't stack in weird ways.
+- Builder at `/avatar`, "Edit avatar" on Record (next to the gear icon) and in the account sheet.
+- **Not done:** open call previews don't rebuild when someone changes their avatar. They catch up on the next pick or reaction.
+- Tested: `npm test` (148), rules tests (66), functions tests (52, 4 new for avatars), and in the browser at 390px: builder tabs, gear sections, saving, Record, Home, Arenas, Chat all show the cartoon faces.
+
+**Emulator ports:** your other project's emulators (chaptr, `pike-staging`) were running on 8080/9099/4000/4500 all night, so I didn't touch them and ran Colosseum's on other ports instead. To make that possible:
+- `src/firebase.ts` reads `NEXT_PUBLIC_EMULATOR_PORTS` ("auth,firestore,functions"), defaulting to the usual 9099,8080,5001. Nothing changes unless you set it.
+- The two emulator test files read the hosts `emulators:exec` sets (`FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST`) and `FUNCTIONS_EMULATOR_PORT`, again defaulting to the usual ports. `npm run test:rules` / `test:functions` work exactly as before.
+- Added a `dev-alt-ports` entry to `.claude/launch.json` (dev server on 3100 pointed at 9199/8180/5101). The firebase config files I used for the other ports (`firebase.overnight*.json`) are kept out of git.

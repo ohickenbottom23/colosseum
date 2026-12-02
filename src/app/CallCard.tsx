@@ -11,7 +11,7 @@ import { CallReactions } from "./ui/Reactions";
 // a face for whatever the call is about: the person, or the label ("the weather") as an icon
 export function subjectFace(call: Prediction, faceFor: (uid: string) => Face): Face {
   if (call.subjectId) return faceFor(call.subjectId);
-  return { uid: `label:${call.subjectLabel}`, name: call.subjectLabel ?? "?", photoURL: null };
+  return { uid: `label:${call.subjectLabel}`, name: call.subjectLabel ?? "?" };
 }
 
 // the faces on each side, with the "On yourself" tag by the person the call is about
