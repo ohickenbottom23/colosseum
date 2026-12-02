@@ -7,7 +7,7 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 - [x] Phase 1: avatars
 - [x] Phase 2: Plus, store, referrals, free Plus call
 - [x] Phase 3: over/under
-- [ ] Phase 4: multiple choice
+- [ ] Phase 4: multiple choice (IN PROGRESS, see below)
 - [ ] Phase 5: repeat calls
 - [ ] Phase 6: taunts and emotes
 - [ ] Phase 7: bell
@@ -59,3 +59,26 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 - Every YES / NO on screen now goes through `sideName`: cards, call page, ring legend, chat cards (posted, settled, dispute votes), Record rows, Arena history, settle buttons, result screen, Waiting on results, dispute box, status line.
 - Tested: `npm test` (161), all functions tests (61, 6 new: free call spent once, Plus owners never spend it, number and side checks, UNDER wins the pot, free call back after a takedown with a bell note, not back after a missed settle), rules (66). In the browser: free user picks Over/under from Home's "Try it", posts, call page and chat card say OVER / UNDER.
 - **Not done here:** the signed-out shared link preview still says YES / NO for over/under. Fixed in phase 4 with options.
+
+### Phase 4: multiple choice (in progress, stopped here: usage limit)
+
+Already done (in earlier phase commits, server side is basically finished):
+- Types: `kind: "multi"`, `options: [{ id: "a".."d", uid, label }]`, `disputeSide`, void reason `didnt_happen`.
+- `createCall` validates 2 to 4 options, person options must be arena members, text options up to 30 characters, creator can't be an option, and saves each option's label (first name or text). `takeSide` / `resolveCall` check sides against the options. `resolveCall` with `outcome: "none"` voids as `didnt_happen` (free Plus call comes back).
+- Disputes: `disputeCall` takes `side` on multiple choice (`disputeSideFor`), votes must be the creator's result or the disputer's (`isValidVote`), `finishVote` uses `flippedSide`. `redoResult` is unchanged and works off `settle(positions, disputeSide)`.
+- `isAbout(call, uid)`: a person option counts like the subject (can take it down, their own pick is `onSelf`, tokens only).
+- `DisputeBox`, `SettleItCard`, chat cards, and the call page already draw any number of sides through `sidesOf` / `sideName`.
+- New and not wired in yet: `src/app/ui/OptionBars.tsx` (the option rows with bars, for cards and the call page). Not committed with CSS.
+
+Left to do for phase 4:
+1. CSS for `.option-bars`, `.option-row`, `.option-track`, `.option-fill` (mockups 04 and 09).
+2. `CallRing` in `SplitRing.tsx`: when `kindOf(call) === "multi"`, render `OptionBars` instead (add an optional `faceFor` prop). Hide `SideFaces` on multi.
+3. Make a call: "Multiple" chip, "What's your question?", options editor (person from the arena or own text, 2 to 4, x to remove, "+ Add option"), "Your pick" chips per option, no "Who's it about?", send `kind: "multi", options: [{ uid } | { text }]`.
+4. Call page: big `OptionBars` with `onPick`, "Back {label} with 25", line "Everyone who picks the winner splits the pot by stake.", "Pot 65".
+5. Settle sheet (mockup 10) in `SettleItCard` and the call page: radio list of options plus "It didn't happen (refund everyone)" (sends `outcome: "none"`), then the confirm step.
+6. Public preview (`buildPreview`, `SharedCallInvite`): add `kind`, `number`, `options` so signed-out links say OVER / UNDER and show options.
+7. Lib tests for multi pot, returns, Glory contrarian, voiding, and dispute redo; emulator tests for create checks, settle, `none`, dispute with `side`.
+
+Phases 5, 6, 7 not started (the `repeating` / `repeatNextAt` fields, `stopRepeatsBy`, `plus_back` and `gear_unlocked` notification types and `gearUnlockedText` already exist).
+
+How to test on other ports (your other project's emulators were on the usual ones): `firebase.overnight.json` / `firebase.overnight-test.json` in the repo root (git-ignored), `dev-alt-ports` in `.claude/launch.json`.
