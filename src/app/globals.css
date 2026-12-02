@@ -4183,3 +4183,135 @@ button.stop-repeat {
   display: block;
   margin: 16px 0;
 }
+
+/* ---------- chat: the Plus tray, taunts, and emotes ---------- */
+button.chat-tray-button {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--garnet);
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.chat-tray {
+  background: #ffffff;
+  border-top: 1px solid rgba(107, 78, 74, 0.15);
+  padding: 10px 12px 4px;
+}
+
+.chat-tray .tray-tabs button.chip {
+  color: var(--ink);
+  border-color: rgba(107, 78, 74, 0.3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.chat-tray .tray-tabs button.chip.on {
+  background: var(--garnet);
+  border-color: var(--garnet);
+  color: var(--cream);
+}
+
+.chat-tray .plus-tag {
+  font-size: 9px;
+  padding: 1px 5px;
+}
+
+.taunt-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+button.taunt-card,
+.taunt-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 6px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--garnet) 0%, var(--garnet-deep) 100%);
+  color: var(--gold);
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.taunt-card.big {
+  width: 200px;
+  padding: 18px 12px;
+  font-size: 26px;
+  box-shadow: 0 6px 16px rgba(42, 10, 12, 0.25);
+}
+
+.taunt-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.chat-row.mine .taunt-message {
+  align-items: flex-end;
+}
+
+.taunt-label {
+  margin: 4px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.emote-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+button.emote-button {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 12px;
+  background: #f2ece4;
+  font-size: 28px;
+}
+
+.locked .taunt-card,
+.locked .emote-button {
+  opacity: 0.55;
+}
+
+.emote-message {
+  font-size: 56px;
+  line-height: 1.1;
+}
+
+.tray-reactions p,
+.tray-locked {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.reaction-preview {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f2ece4;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}

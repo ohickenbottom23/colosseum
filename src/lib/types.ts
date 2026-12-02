@@ -142,7 +142,7 @@ export interface SettledLine {
 
 export interface ChatMessage {
   id: string;
-  kind: "text" | "call" | "settled" | "dispute";
+  kind: "text" | "call" | "settled" | "dispute" | "taunt" | "emote"; // taunt and emote: Plus only, text is the id
   uid: string; // who sent it, or who the card is about (who posted, settled, or disputed the call)
   text?: string;
   callId?: string;

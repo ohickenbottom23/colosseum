@@ -9,7 +9,7 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 - [x] Phase 3: over/under
 - [x] Phase 4: multiple choice
 - [x] Phase 5: repeat calls
-- [ ] Phase 6: taunts and emotes
+- [x] Phase 6: taunts and emotes
 - [ ] Phase 7: bell
 
 ## Notes as I go
@@ -100,3 +100,12 @@ How to test on other ports (your other project's emulators were on the usual one
 - Server: `createCall` takes `repeat: true`. `postRepeat` (one transaction per call) makes the copy, the creator's 0-token pick, the chat card, and hands the chain to the copy. Hourly `repeatCalls`, `runRepeats` for the emulator, `stopRepeat` for the creator. Leaving or being removed stops repeats made by them or about them in that arena. `buyPlus` off stops all of theirs. Taking a call down stops it. Added a `repeating + repeatNextAt` index to `firestore.indexes.json` (not deployed).
 - UI: the REPEAT row on Make a call (mockups 05 and 07), "↻ Every Wednesday" chip on the call page, "Stop posting this every week" for the creator.
 - Tested: `npm test` (180, 5 new), functions (71, 4 new: needs real Plus, copy a week later with the same pick at 0 and the chain handed over, stops on losing Plus, creator-only stop and stop when the subject leaves). Browser: the toggle and its line.
+
+### Phase 6: taunts and emotes (done)
+
+- `src/lib/taunts.ts` with the six taunts and six emotes. Messages `kind: "taunt"` / `"emote"`, `text` = the id.
+- Rules: same keys, member, 500 character and server-time checks as text, plus `plusOwned` on your own user doc and the id in the fixed list. You can delete your own taunts and emotes.
+- Chat: a 🙂 button on the input opens the tray (mockup 14). **Decision:** the Reactions tab just shows the set and says to long press a message, since reacting is already on every message.
+- Taunt cards render like mockup 13, on the sender's side of the chat.
+- Tested: rules (71, 5 new: Plus can send from the lists, nothing outside the lists, free players can't, nobody can give themselves Plus, delete your own). Browser: tray, sending BOW DOWN.
+- **Small gap:** person options on a multiple choice chat card show the stand-in face instead of the person's saved avatar (the chat card doesn't get the players list). Everything else on that card is right.

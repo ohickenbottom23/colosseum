@@ -22,6 +22,11 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
     }
 
+    // Colosseum Plus, from your own player record (only Cloud Functions set it)
+    function hasPlus() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("plusOwned", false) == true;
+    }
+
     // your own arenas, from your own player record
     function myArenaIds() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.arenaIds;
@@ -83,16 +88,22 @@ service cloud.firestore {
       // only written by Cloud Functions, and nobody can edit anything
       match /messages/{messageId} {
         allow read: if inArena(arenaId);
+        // Plus players can also send a taunt card or a big emote, only from the fixed lists
+        // (src/lib/taunts.ts). the text is the taunt's or emote's id
         allow create: if inArena(arenaId)
           && request.resource.data.keys().hasOnly(["kind", "uid", "text", "createdAt"])
-          && request.resource.data.kind == "text"
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 500
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdAt == request.time
+          && (request.resource.data.kind == "text"
+            || (request.resource.data.kind == "taunt" && hasPlus()
+              && request.resource.data.text in ["bowdown", "toldyou", "sitdown", "runitback", "easy", "gg"])
+            || (request.resource.data.kind == "emote" && hasPlus()
+              && request.resource.data.text in ["crown", "arena", "swords", "shield", "trophy", "goat"]));
         allow update: if false;
-        allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind == "text";
+        allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind in ["text", "taunt", "emote"];
 
         // reactions on a message: members only, and only your own
         match /reactions/{reactionId} {

@@ -131,6 +131,8 @@ Chat
 - The Chat tab shows an unread count: messages from other people newer than when you last had that arena's chat open (`users/{uid}/chatReads/{arenaId}`, only you write yours).
 - The app posts three kinds of cards, only ever from Cloud Functions (people can't write them): a call was posted (gold border, ring, picks close, big YES / NO that open the pick), a call settled (the result, who settled it or "Changed by a vote", and "Riley called it +30 GLORY" / "Sam missed −5" for everyone who picked), and a dispute to vote on (vote YES / NO right from the card, with a confirm). Refunds post nothing.
 
+- Plus taunts and emotes (`src/lib/taunts.ts`): the 🙂 button on the chat input opens a tray with Taunts (PLUS), Emotes (PLUS), and Reactions. Taunts are six big cards (BOW DOWN, TOLD YOU, SIT DOWN, RUN IT BACK, EASY, GG) with the sender's avatar and the word in gold Anton on garnet, shown in chat with a small "PLUS taunt" label. Emotes are big emoji (👑 🏛️ ⚔️ 🛡️ 🏆 🐐). They're messages with `kind: "taunt"` or `"emote"` and the id as `text`. The rules only let `plusOwned` members send them, only from the lists. Free players see them locked, and tapping one opens the store. You can delete your own like any message.
+
 Reactions
 - The set, in order: ❤️ 😭 😂 🔥 💀 🧢 👀 No shot, Lock it, Cap (`src/lib/reactions.ts`). On calls (call page, home cards, the Waiting on results sheet) and on every chat message and card.
 - One doc per person per reaction (`{uid}_{type}`) under the call or message's `reactions`. Anyone in the arena can add more than one kind. The rules only let you add or remove your own, from that set.
@@ -176,7 +178,7 @@ Colors (CSS variables in `src/app/globals.css`, use the variables, not raw hex)
 - Garnet #73000A page background, deep garnet #5A0008 for panels and the nav, panel border #8A2A2F
 - Cream #F7F0E3 for cards, ink #2A0A0C for card text, muted #6B4E4A for quiet card text
 - Quiet text on the garnet background is #E6CFC9. Never the dark gray there, it disappears.
-- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the PLUS tag and the Plus store's title and border, the number on Make an over/under, the share toggle when on, the active tab's bar, the chat's send button, the border on a call card in chat, the outline on your own reactions, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
+- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the PLUS tag and the Plus store's title and border, the number on Make an over/under, the share toggle when on, the active tab's bar, the words on taunt cards, the chat's send button, the border on a call card in chat, the outline on your own reactions, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
 - Wins and losses look different. On cream cards, wins are green #2E7D32 and losses garnet #73000A. On garnet, wins are gold and losses #E6CFC9. Keep the + and − signs and the words "Called it" / "Missed".
 - Disabled buttons are an outline, never a faded fill.
 - The "?" avatar for calls about a thing is a warm #8C6A2E circle.
