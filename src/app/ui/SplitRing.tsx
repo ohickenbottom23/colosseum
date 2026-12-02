@@ -1,7 +1,9 @@
 import { formatMultiplier } from "@/lib/ranks";
 import { picksCloseAt } from "@/lib/resolve";
 import { Position, Prediction, Side } from "@/lib/types";
-import { sideName } from "@/lib/kinds";
+import { kindOf, sideName } from "@/lib/kinds";
+import OptionBars from "./OptionBars";
+import { Face } from "./Avatar";
 
 // YES vs NO as a ring: each side's share of the pot, with the pot in the middle, and a legend with
 // one row per side ("4 people · 80" and its multiplier). replaces the old split bar everywhere.
@@ -126,8 +128,21 @@ export function ringState(call: Prediction, now: number): "open" | "closed" | "s
   return "closed";
 }
 
-// the ring for a call, from everyone's picks
-export function CallRing({ call, positions, now, big = false }: { call: Prediction; positions: Position[]; now: number; big?: boolean }) {
+// the ring for a call, from everyone's picks. multiple choice calls get a bar per option instead
+export function CallRing({
+  call,
+  positions,
+  now,
+  big = false,
+  faceFor,
+}: {
+  call: Prediction;
+  positions: Position[];
+  now: number;
+  big?: boolean;
+  faceFor?: (uid: string) => Face; // for the faces on person options
+}) {
+  if (kindOf(call) === "multi") return <OptionBars call={call} positions={positions} state={ringState(call, now)} faceFor={faceFor} />;
   const yes = positions.filter((p) => p.side === "yes");
   const no = positions.filter((p) => p.side === "no");
   const sum = (list: Position[]) => list.reduce((total, p) => total + p.stake, 0);

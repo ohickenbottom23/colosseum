@@ -12,7 +12,9 @@ import ShareButton from "../../ShareButton";
 import TakeDown from "../../TakeDown";
 import DisputeBox from "../../DisputeBox";
 import ResultSummary from "../../ResultSummary";
-import { CallRing, SelfTag } from "../../ui/SplitRing";
+import { CallRing, ringState, SelfTag } from "../../ui/SplitRing";
+import OptionBars from "../../ui/OptionBars";
+import MultiSettleSheet from "../../MultiSettleSheet";
 import AvatarStack from "../../ui/AvatarStack";
 import Avatar, { faceOf } from "../../ui/Avatar";
 import { BackIcon } from "../../ui/Icons";
@@ -67,6 +69,7 @@ export default function CallPage() {
   const [outcome, setOutcome] = useState<Side | null>(null);
   const [settleError, setSettleError] = useState("");
   const [settling, setSettling] = useState(false);
+  const [settleSheet, setSettleSheet] = useState(false); // multiple choice settles in a sheet
 
 
   // signed out: show the call from its public preview so they know what they're joining.
@@ -331,17 +334,52 @@ export default function CallPage() {
       )}
 
       {/* who's on each side and how much is on it */}
+      {kind === "multi" ? (
+        <section className="multi-pick">
+          <div className="section-head">
+            <h2>{canStillPick && !mine ? "Pick one" : "Options"}</h2>
+            <span className="pot-note">Pot {positions.reduce((sum, p) => sum + p.stake, 0)}</span>
+          </div>
+          <OptionBars
+            call={call}
+            positions={positions}
+            state={ringState(call, now)}
+            faceFor={(u) => faceOf(u, players)}
+            big
+            picked={side}
+            onPick={canStillPick && !mine && player && player.tokens > 0 ? setSide : undefined}
+            mine={myStake}
+          />
+        </section>
+      ) : (
       <div className="panel sides">
         <CallRing call={call} positions={positions} now={now} big />
         <SideFaces positions={positions} faceFor={(u) => faceOf(u, players)} size={30} ring="var(--garnet-deep)" link />
       </div>
+      )}
 
       {/* the creator settles it after the deadline */}
       {waitingOnResult && isCreator && !settleProblem && (
         <div className="form settle">
           <div className="field">
             <span>What happened? {timeLeft(call.deadline + RESOLVE_WINDOW_MS, now)} to settle</span>
-            {!outcome ? (
+            {kind === "multi" ? (
+              <>
+                <button type="button" className="main" onClick={() => setSettleSheet(true)}>
+                  Settle it
+                </button>
+                <MultiSettleSheet
+                  open={settleSheet}
+                  onClose={() => setSettleSheet(false)}
+                  call={call}
+                  positions={positions}
+                  arena={arena}
+                  myUid={authUser.uid}
+                  nameOf={nameOf}
+                  faceFor={(u) => faceOf(u, players)}
+                />
+              </>
+            ) : !outcome ? (
               <div className="settle-buttons">
                 {sidesOf(call).map((s) => (
                   <button key={s} type="button" className={choiceClass(call, s)} style={choiceStyle(call, s)} onClick={() => setOutcome(s)}>
@@ -395,6 +433,7 @@ export default function CallPage() {
         <p className="muted">You&apos;re out of tokens. You get {DAILY_TOKENS} more tomorrow.</p>
       ) : (
         <div className="form">
+          {kind !== "multi" && (
           <div className="field">
             <span>Your side</span>
             <div className="chips">
@@ -409,6 +448,7 @@ export default function CallPage() {
               ))}
             </div>
           </div>
+          )}
 
           <div className="field">
             <span>How sure are you? · {player.tokens} tokens</span>
@@ -467,7 +507,9 @@ export default function CallPage() {
           <button className="main" onClick={backIt} disabled={!side || !stake || saving}>
             {saving ? "Saving..." : !side ? "Pick a side" : validStake ? `Back ${sideName(call, side)} with ${amount}` : `Back ${sideName(call, side)}`}
           </button>
-          <p className="muted small">You can&apos;t switch sides once you pick.</p>
+          <p className="muted small">
+            {kind === "multi" ? "Everyone who picks the winner splits the pot by stake." : "You can't switch sides once you pick."}
+          </p>
         </div>
       )}
       {/* reactions are the only commentary on a call now. real conversation happens in Chat */}

@@ -539,7 +539,8 @@ async function refreshPreview(callId: string) {
       tx.get(callRef.collection("reactions")),
     ]);
     const positions = positionSnaps.docs.map((d) => d.data() as Position);
-    const uids = [...new Set([...(call.subjectId ? [call.subjectId] : []), ...positions.map((p) => p.uid)])];
+    const optionUids = (call.options ?? []).filter((o) => o.uid).map((o) => o.uid as string);
+    const uids = [...new Set([...(call.subjectId ? [call.subjectId] : []), ...optionUids, ...positions.map((p) => p.uid)])];
     const userSnaps = uids.length ? await tx.getAll(...uids.map((u) => db.doc(`users/${u}`))) : [];
     const users = new Map(userSnaps.filter((u) => u.exists).map((u) => [u.id, u.data() as User]));
     // reactions are one doc each, "{uid}_{type}" (older one-per-person docs from before don't count)

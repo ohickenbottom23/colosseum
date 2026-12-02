@@ -7,7 +7,7 @@ Branch `plus-and-avatars`. Plan in `docs/plus-plan.md`.
 - [x] Phase 1: avatars
 - [x] Phase 2: Plus, store, referrals, free Plus call
 - [x] Phase 3: over/under
-- [ ] Phase 4: multiple choice (IN PROGRESS, see below)
+- [x] Phase 4: multiple choice
 - [ ] Phase 5: repeat calls
 - [ ] Phase 6: taunts and emotes
 - [ ] Phase 7: bell
@@ -82,3 +82,12 @@ Left to do for phase 4:
 Phases 5, 6, 7 not started (the `repeating` / `repeatNextAt` fields, `stopRepeatsBy`, `plus_back` and `gear_unlocked` notification types and `gearUnlockedText` already exist).
 
 How to test on other ports (your other project's emulators were on the usual ones): `firebase.overnight.json` / `firebase.overnight-test.json` in the repo root (git-ignored), `dev-alt-ports` in `.claude/launch.json`.
+
+### Phase 4: multiple choice (done, finished in the morning session)
+
+- `OptionBars` draws options with bars on cards, chat, the waiting sheet (small) and the call page (big, tappable, gold border on your pick). `CallRing` hands multiple choice calls to it.
+- Make a call: "Multiple" chip, "What's your question?", the options editor (arena members or your own text, 2 to 4, remove with x), "Your pick". No "Who's it about?".
+- Call page: PICK ONE with the pot, "Back Jake with 25", "Everyone who picks the winner splits the pot by stake." With a stake typed in, every option's return counts it (same as yes/no).
+- Settle sheet (`MultiSettleSheet`) on Home's Settle it card and the call page, with "It didn't happen (refund everyone)" and the confirm step. **Decision:** the sheet is the app's usual dark BottomSheet, not cream like mockup 10, so it matches the other sheets.
+- Public preview has `kind`, `number`, `options`, so a signed-out link says OVER / UNDER or shows the options.
+- Tested: `npm test` (175, 14 new for multiple choice: pot split, returns, settle match, empty winner, contrarian, no takers, option checks, labels, disputes, redo), functions (67, 6 new: options saved and free call spent, server checks, option ids and pot, person option is onSelf, It didn't happen refunds and gives the free call back, dispute with an option overturned by vote), rules (66). In the browser: Home card bars, settle sheet to the result screen, call page pick and estimate, posting one from Make a call with the free Plus call.

@@ -45,9 +45,10 @@ export default function OptionBars({
 
         let right = { text: "—", className: "" };
         if (state === "settled") right = call.outcome === o.id ? { text: "Called it", className: "win" } : { text: "Missed", className: "loss" };
-        else if (on.length === 0 && !(mine && picked === o.id)) right = state === "open" ? { text: "be first", className: "be-first" } : right;
+        else if (on.length === 0 && !mine) right = state === "open" ? { text: "be first", className: "be-first" } : right;
         else {
-          const m = sideMultiplier(positions, o.id, picked === o.id ? mine : undefined);
+          // with a stake typed in, each option's return counts it, as if you picked that one
+          const m = sideMultiplier(positions, o.id, mine);
           if (m) right = { text: formatMultiplier(m), className: "mult" };
         }
 

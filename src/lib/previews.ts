@@ -35,7 +35,7 @@ export function buildPreview(
     multiplier: sideMultiplier(positions, s),
   });
 
-  return {
+  const preview: PublicPreview = {
     arenaName,
     text: call.text,
     subject: call.subjectId ? previewFace(call.subjectId, users) : null,
@@ -45,4 +45,19 @@ export function buildPreview(
     no: side("no"),
     reactions: reactionCount,
   };
+  // over/under says OVER / UNDER with its number, multiple choice shows each option
+  const kind = call.kind ?? "yesNo";
+  if (kind === "overUnder") Object.assign(preview, { kind, number: call.number });
+  if (kind === "multi") {
+    preview.kind = kind;
+    preview.options = (call.options ?? []).map((o) => ({
+      id: o.id,
+      label: o.label,
+      face: o.uid ? previewFace(o.uid, users) : null,
+      faces: positions.filter((p) => p.side === o.id).map((p) => pickFace(p, users)),
+      total: positions.filter((p) => p.side === o.id).reduce((sum, p) => sum + p.stake, 0),
+      multiplier: sideMultiplier(positions, o.id),
+    }));
+  }
+  return preview;
 }

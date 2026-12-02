@@ -82,7 +82,7 @@ export default function WaitingList({
             )}
 
             <div className="panel sides">
-              <CallRing call={call} positions={positions} now={now} />
+              <CallRing call={call} positions={positions} now={now} faceFor={faceFor} />
               <SideFaces positions={positions} faceFor={faceFor} ring="var(--garnet-deep)" link />
             </div>
 

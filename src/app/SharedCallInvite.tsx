@@ -20,7 +20,9 @@ export default function SharedCallInvite({
 }) {
   // one line to pull them in
   let hook = "Your friends are making calls about each other. Get in and pick a side.";
-  if (preview) {
+  if (preview?.kind === "multi") {
+    hook = "Your friends are picking. Which one is it?";
+  } else if (preview) {
     const { yes, no } = preview;
     if (yes.faces.length + no.faces.length === 0) hook = "Nobody's picked a side yet. Be first.";
     else if (no.faces.length === 1 && yes.faces.length > 1) hook = `${no.faces[0].name} is the only one saying no. Think they're right?`;
@@ -42,7 +44,9 @@ export default function SharedCallInvite({
       {preview && (
         <>
           <div className="invite-who">
-            {preview.subject ? (
+            {preview.kind === "multi" ? (
+              <span>A multiple choice call</span>
+            ) : preview.subject ? (
               <>
                 <Avatar face={preview.subject} size={34} />
                 <span>A call about {preview.subject.name}</span>
@@ -57,13 +61,31 @@ export default function SharedCallInvite({
 
           <div className="card invite-call">
             <p className="invite-call-text">{preview.text}</p>
+            {preview.kind === "multi" ? (
+              <ul className="option-bars">
+                {(preview.options ?? []).map((o) => (
+                  <li key={o.id} className="preview-option">
+                    <Avatar face={o.face ?? { uid: `label:${o.label}`, name: o.label }} size={26} />
+                    <span className="option-label one-line">{o.label}</span>
+                    <AvatarStack faces={o.faces} size={22} ring="var(--cream)" />
+                    <span className="option-right">
+                      {o.multiplier ? `${o.multiplier.toFixed(1)}x` : picksOpen ? "be first" : "—"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
             <SplitRing
+              yesLabel={preview.kind === "overUnder" ? `OVER ${preview.number}` : "YES"}
+              noLabel={preview.kind === "overUnder" ? `UNDER ${preview.number}` : "NO"}
               yesCount={preview.yes.faces.length}
               noCount={preview.no.faces.length}
               yesTotal={preview.yes.total}
               noTotal={preview.no.total}
               state={picksOpen ? "open" : "closed"}
             />
+            )}
+            {preview.kind !== "multi" && (
             <div className="call-people">
               <span className="call-people-side">
                 <AvatarStack faces={preview.yes.faces} size={26} ring="var(--cream)" />
@@ -74,6 +96,7 @@ export default function SharedCallInvite({
                 <AvatarStack faces={preview.no.faces} size={26} ring="var(--cream)" />
               </span>
             </div>
+            )}
             <div className="invite-call-foot">
               <span>
                 <strong>{plural(preview.reactions, "reaction")}</strong>

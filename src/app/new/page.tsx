@@ -11,16 +11,18 @@ import { DAILY_TOKENS, MAX_CALL_TEXT, MAX_LABEL } from "@/lib/constants";
 import { canTakeSide } from "@/lib/resolve";
 import { defaultArena } from "@/lib/arenas";
 import { Prediction, Side } from "@/lib/types";
-import { CallKind, isHalfNumber, isPlusKind, sideHint, stepNumber } from "@/lib/kinds";
+import { CallKind, isHalfNumber, isPlusKind, OPTION_IDS, sideHint, stepNumber } from "@/lib/kinds";
+import { MAX_OPTION_TEXT, MAX_OPTIONS, MIN_OPTIONS } from "@/lib/constants";
 import { plusCallAccess } from "@/lib/plus";
 import { callInviteUrl, dateAndClock, dayAndClock, errorText } from "@/format";
 import NewArenaForm from "../NewArenaForm";
-import Avatar from "../ui/Avatar";
+import Avatar, { faceOf } from "../ui/Avatar";
 import { CloseIcon, PlusIcon } from "../ui/Icons";
 
 const KINDS: { value: CallKind; label: string }[] = [
   { value: "yesNo", label: "Yes or no" },
   { value: "overUnder", label: "Over/under" },
+  { value: "multi", label: "Multiple" },
 ];
 
 const PRESETS: { value: DeadlinePreset; label: string }[] = [
@@ -62,6 +64,10 @@ function NewCallForm() {
   const kindParam = params.get("kind");
   const [kind, setKind] = useState<CallKind>(kindParam === "overUnder" || kindParam === "multi" ? kindParam : "yesNo");
   const [number, setNumber] = useState(4.5); // over/under: always ends in .5
+  // multiple choice: 2 to 4 options, each a person in the arena or your own short text
+  const [options, setOptions] = useState<{ uid: string | null; text: string }[]>([]);
+  const [addingOption, setAddingOption] = useState(false);
+  const [optionText, setOptionText] = useState("");
   const [subjectId, setSubjectId] = useState(params.get("about") ?? ""); // "" = nobody yet, "other" = a label
   const [closeOption, setCloseOption] = useState<CloseOption>("halfway");
   const [customClose, setCustomClose] = useState(""); // "2026-12-05T18:00" from the time picker
@@ -94,7 +100,25 @@ function NewCallForm() {
       return;
     }
     setKind(k);
-    if (k !== "multi" && side && side !== "yes" && side !== "no") setSide(null);
+    // the sides are different on multiple choice, so start over on your pick
+    if ((k === "multi") !== (kind === "multi")) setSide(null);
+  }
+
+  // an option's name: the person's first name, or the text
+  const optionLabel = (o: { uid: string | null; text: string }) =>
+    o.uid ? (players.find((p) => p.uid === o.uid)?.displayName ?? "Someone").split(" ")[0] : o.text;
+
+  function addOption(o: { uid: string | null; text: string }) {
+    if (options.length >= MAX_OPTIONS) return;
+    setOptions([...options, o]);
+    setOptionText("");
+    setAddingOption(false);
+    setError("");
+  }
+
+  function removeOption(i: number) {
+    setOptions(options.filter((_, j) => j !== i));
+    setSide(null); // option ids follow their place in the list, so your pick has to be picked again
   }
 
   // the arena you picked, or until you pick, the one you used last (never one that's just you)
@@ -145,11 +169,15 @@ function NewCallForm() {
       return;
     }
 
+    if (kind === "multi" && (options.length < MIN_OPTIONS || options.length > MAX_OPTIONS)) {
+      setError(`Give it ${MIN_OPTIONS} to ${MAX_OPTIONS} options`);
+      return;
+    }
     const call: NewCall = {
       text,
-      // never yourself, even if a link tried to fill you in
-      subjectId: subjectId && subjectId !== "other" && subjectId !== authUser.uid ? subjectId : null,
-      subjectLabel: subjectId === "other" ? label : null,
+      // never yourself, even if a link tried to fill you in. multiple choice is about its options
+      subjectId: kind !== "multi" && subjectId && subjectId !== "other" && subjectId !== authUser.uid ? subjectId : null,
+      subjectLabel: kind !== "multi" && subjectId === "other" ? label : null,
       deadline: deadlineFromPreset(preset, new Date(), customDate, customTime),
     };
 
@@ -219,6 +247,7 @@ function NewCallForm() {
         closes: closeChoice,
         kind,
         ...(kind === "overUnder" ? { number } : {}),
+        ...(kind === "multi" ? { options: options.map((o) => (o.uid ? { uid: o.uid } : { text: o.text })) } : {}),
       });
       id = res.data.id;
     } catch (err) {
@@ -288,13 +317,13 @@ function NewCallForm() {
         </div>
 
         <label className="field">
-          <span>{kind === "overUnder" ? "What are you counting?" : "What's your call?"}</span>
+          <span>{kind === "overUnder" ? "What are you counting?" : kind === "multi" ? "What's your question?" : "What's your call?"}</span>
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={MAX_CALL_TEXT}
             rows={kind === "overUnder" ? 2 : 3}
-            placeholder={kind === "overUnder" ? exampleCount : example}
+            placeholder={kind === "overUnder" ? exampleCount : kind === "multi" ? "Who leaves the party first on Friday?" : example}
           />
         </label>
 
@@ -333,6 +362,59 @@ function NewCallForm() {
           {makingArena && <NewArenaForm onMade={pickArena} />}
         </div>
 
+        {kind === "multi" && (
+          <div className="field">
+            <div className="field-head">
+              <span>Options</span>
+              <span className="field-note">
+                {MIN_OPTIONS} to {MAX_OPTIONS}
+              </span>
+            </div>
+            <ul className="option-list">
+              {options.map((o, i) => (
+                <li key={`${o.uid ?? o.text}-${i}`}>
+                  <Avatar face={o.uid ? faceOf(o.uid, players) : { uid: `label:${o.text}`, name: o.text }} size={30} />
+                  <span className="one-line">{optionLabel(o)}</span>
+                  <button type="button" className="icon-button" onClick={() => removeOption(i)} aria-label={`Remove ${optionLabel(o)}`}>
+                    <CloseIcon size={18} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {options.length < MAX_OPTIONS && !addingOption && (
+              <button type="button" className="add-option" onClick={() => setAddingOption(true)}>
+                + Add option (a person or your own text)
+              </button>
+            )}
+            {addingOption && (
+              <div className="option-adder">
+                <div className="face-picker">
+                  {friends
+                    .filter((p) => !options.some((o) => o.uid === p.uid))
+                    .map((p) => (
+                      <button key={p.uid} type="button" className="face-choice" onClick={() => addOption({ uid: p.uid, text: "" })}>
+                        <Avatar face={{ uid: p.uid, name: p.displayName, avatar: p.avatar }} size={44} />
+                        <span>{p.displayName.split(" ")[0]}</span>
+                      </button>
+                    ))}
+                </div>
+                <div className="option-text-row">
+                  <input
+                    value={optionText}
+                    onChange={(e) => setOptionText(e.target.value)}
+                    maxLength={MAX_OPTION_TEXT}
+                    placeholder="Or your own, like Nobody"
+                  />
+                  <button type="button" className="chip" disabled={!optionText.trim()} onClick={() => addOption({ uid: null, text: optionText.trim() })}>
+                    Add
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {kind !== "multi" && (
         <div className="field">
           <span>Who&apos;s it about?</span>
           <div className="face-picker">
@@ -365,6 +447,7 @@ function NewCallForm() {
             />
           )}
         </div>
+        )}
 
         <div className="field">
           <span>When does it settle?</span>
@@ -415,6 +498,30 @@ function NewCallForm() {
           {Number.isFinite(closeAt) && closeAt > deadline && <span className="error">Picks can&apos;t close after the call settles</span>}
         </div>
 
+        {kind === "multi" ? (
+          <div className="field">
+            <span>Your pick</span>
+            {options.length === 0 ? (
+              <span className="settle-date">Add options to pick one</span>
+            ) : (
+              <div className="chips">
+                {options.map((o, i) => (
+                  <button
+                    key={`${o.uid ?? o.text}-${i}`}
+                    type="button"
+                    className={side === OPTION_IDS[i] ? "chip on" : "chip"}
+                    onClick={() => {
+                      setSide(OPTION_IDS[i]);
+                      setError("");
+                    }}
+                  >
+                    {optionLabel(o)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="field">
           <span>Your side</span>
           <div className="chips">
@@ -428,6 +535,7 @@ function NewCallForm() {
             </button>
           </div>
         </div>
+        )}
 
         <div className="field">
           <span>How sure are you? · {player?.tokens ?? "..."} tokens</span>

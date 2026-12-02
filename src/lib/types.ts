@@ -169,6 +169,9 @@ export interface PublicPreview {
   closesAt: number; // when picks close, so a closed call never says "be first"
   yes: { faces: PreviewFace[]; total: number; multiplier: number | null }; // total = tokens on that side
   no: { faces: PreviewFace[]; total: number; multiplier: number | null };
+  kind?: CallKind; // Plus kinds say OVER / UNDER, or show their options
+  number?: number;
+  options?: { id: string; label: string; face: PreviewFace | null; faces: PreviewFace[]; total: number; multiplier: number | null }[];
   reactions: number;
 }
 

@@ -50,7 +50,7 @@ export default function CalledOutCard({
         <p className="called-out-text">{call.text}</p>
         {/* once picks close, this moves down to where the button was */}
         {canPick && <p className="call-status one-line">{status}</p>}
-        <CallRing call={call} positions={positions} now={now} />
+        <CallRing call={call} positions={positions} now={now} faceFor={faceFor} />
         <SideFaces positions={positions} faceFor={faceFor} link />
         <CallReactions callId={call.id} myUid={myUid} />
       </Link>

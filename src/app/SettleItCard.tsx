@@ -11,7 +11,8 @@ import { CallRing } from "./ui/SplitRing";
 import Avatar, { Face } from "./ui/Avatar";
 import { subjectFace } from "./CallCard";
 import { choiceClass, choiceStyle } from "./ChatCards";
-import { settleLabel, sideName, sidesOf } from "@/lib/kinds";
+import { kindOf, settleLabel, sideName, sidesOf } from "@/lib/kinds";
+import MultiSettleSheet from "./MultiSettleSheet";
 
 // one of your calls past its deadline, on Home. "It happened" or "It didn't" shows what settling
 // it does to everyone's tokens first, and nothing is saved until you confirm
@@ -32,6 +33,7 @@ export default function SettleItCard({
 }) {
   const [outcome, setOutcome] = useState<Side | null>(null);
   const [saving, setSaving] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false); // multiple choice settles in a sheet
   const [error, setError] = useState("");
   const end = call.deadline + RESOLVE_WINDOW_MS;
 
@@ -57,10 +59,28 @@ export default function SettleItCard({
             <p className="call-status one-line">{end > now ? `${shortTime(end - now)} left to settle` : "Time to settle is up"}</p>
           </div>
         </div>
-        <CallRing call={call} positions={positions} now={now} />
+        <CallRing call={call} positions={positions} now={now} faceFor={faceFor} />
       </Link>
 
-      {!outcome ? (
+      {kindOf(call) === "multi" ? (
+        <>
+          <div className="settle-buttons">
+            <button type="button" className="card-button" onClick={() => setSheetOpen(true)}>
+              Settle it
+            </button>
+          </div>
+          <MultiSettleSheet
+            open={sheetOpen}
+            onClose={() => setSheetOpen(false)}
+            call={call}
+            positions={positions}
+            arena={null}
+            myUid={myUid}
+            nameOf={nameOf}
+            faceFor={faceFor}
+          />
+        </>
+      ) : !outcome ? (
         <div className="settle-buttons">
           {/* "It happened" / "It didn't", or "It went over" / "It went under" */}
           {sidesOf(call).map((side) => (

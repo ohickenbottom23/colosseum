@@ -40,6 +40,11 @@ Calls
 Kinds of calls (`src/lib/kinds.ts`, `kind` on the call, missing means yes/no)
 - Yes or no: the normal one.
 - Over/under (Plus): what's being counted, plus a number that always ends in .5 (set with − and +) so there's no tie. OVER is saved as "yes" and UNDER as "no", so the pot, multipliers, Glory, settling, and disputes are exactly yes/no. Everywhere a side shows it says OVER / UNDER, with "5 or more" / "4 or fewer" where there's room. The number is labeled "THE NUMBER" (never "line"). Settle buttons say "It went over" / "It went under".
+- Multiple choice (Plus): a question plus 2 to 4 options. An option is a person in the arena (their face) or short text up to 30 characters (the warm #8C6A2E circle). Each option is saved with an id ("a" to "d") and a label, and a pick's side is the option id. It's not about one subject, so cards show who made it. You can't be an option on your own call, and a person who's an option counts like a subject: they can take it down, and their own pick is `onSelf` (tokens only).
+  - Pot math is the same rule: everyone on the winning option splits the losers' tokens by stake, each option's return is pot ÷ that option's total, an empty option says "be first", and if nobody picked the winner the pot disappears. contrarian = share of other players on a different option.
+  - Settling is a sheet: pick which option happened, or "It didn't happen (refund everyone)" (voided as `didnt_happen`, which gives a free Plus call back), then the normal confirm step.
+  - A dispute names the option the disputer thinks won (`disputeSide` on the call). The arena votes between the creator's result and that one, same majority and tie rules. On yes/no and over/under `disputeSide` is always the other side.
+  - Cards, chat, and the call page show a bar per option (`OptionBars`) instead of the ring.
 - Every label for a side goes through `sideName`, `sideHint`, and `settleLabel`, and `SidePill` draws one, so new kinds only need changes there.
 - Plus kinds need Plus or the free Plus call, checked in `createCall` on the server.
 

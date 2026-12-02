@@ -3809,3 +3809,333 @@ button.card-choice.on {
   font-weight: 800;
   font-size: 15px;
 }
+
+/* ---------- multiple choice options (cards and the call page) ---------- */
+ul.option-bars {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.option-row {
+  display: block;
+  width: 100%;
+  padding: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font-weight: 400;
+}
+
+.option-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.option-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.option-label {
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.option-meta {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.option-right {
+  flex: none;
+  font-family: var(--font-anton), Impact, sans-serif;
+  font-size: 20px;
+}
+
+.option-right.be-first {
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  font-style: italic;
+}
+
+.option-right.win {
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.option-right.loss {
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.option-track {
+  height: 8px;
+  margin: 6px 0 4px;
+  border-radius: 4px;
+  background: rgba(42, 10, 12, 0.1);
+  overflow: hidden;
+}
+
+.option-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  transition: width 300ms ease;
+}
+
+/* the call page version sits on garnet: each option is its own panel */
+ul.option-bars.big .option-row {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--garnet-deep);
+  border: 2px solid var(--panel-border);
+  color: var(--cream);
+}
+
+ul.option-bars.big .option-row.on {
+  border-color: var(--gold);
+}
+
+ul.option-bars.big .option-row.won {
+  border-color: var(--gold);
+}
+
+ul.option-bars.big .option-meta {
+  color: var(--cream-muted);
+}
+
+ul.option-bars.big .option-right {
+  font-size: 26px;
+}
+
+ul.option-bars.big .option-row.on .option-right.mult {
+  color: var(--gold);
+}
+
+ul.option-bars.big .option-right.loss {
+  color: var(--cream-muted);
+}
+
+ul.option-bars.big .option-track {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .option-fill {
+    transition: none;
+  }
+}
+
+.call-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 4px 0 16px;
+}
+
+.pot-note {
+  color: var(--cream-muted);
+}
+
+.card-kind {
+  margin: 0 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--garnet);
+}
+
+/* ---------- Make a call: multiple choice options ---------- */
+.field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.field-head > span:first-child {
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.field-note {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cream-muted);
+}
+
+ul.option-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+ul.option-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 14px;
+  background: var(--cream);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 17px;
+}
+
+ul.option-list li .one-line {
+  flex: 1;
+  min-width: 0;
+}
+
+ul.option-list button.icon-button {
+  color: var(--muted);
+}
+
+button.add-option {
+  background: transparent;
+  color: var(--cream);
+  border: 2px dashed rgba(247, 240, 227, 0.5);
+  border-radius: 14px;
+}
+
+.option-adder {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--garnet-deep);
+}
+
+.option-text-row {
+  display: flex;
+  gap: 8px;
+}
+
+.option-text-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- settling multiple choice (a sheet) ---------- */
+.settle-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settle-sheet p {
+  margin: 0;
+}
+
+.settle-sheet-question {
+  font-weight: 800;
+  font-size: 20px;
+}
+
+ul.settle-radios {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settle-radio-none {
+  border-top: 1px solid var(--panel-border);
+  padding-top: 6px;
+  margin-top: 4px;
+}
+
+button.settle-radio {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: transparent;
+  color: var(--cream);
+  text-align: left;
+  font-weight: 800;
+  border-radius: 12px;
+}
+
+button.settle-radio.on {
+  background: rgba(247, 240, 227, 0.1);
+}
+
+.settle-radio .radio {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--cream-muted);
+}
+
+.settle-radio.on .radio {
+  border-color: var(--cream);
+  box-shadow: inset 0 0 0 5px var(--garnet-deep), inset 0 0 0 12px var(--cream);
+}
+
+li.preview-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+li.preview-option .option-label {
+  flex: 1;
+  min-width: 0;
+}
+
+/* the garnet button on cards and in the settle sheet */
+.settle-buttons button.card-button {
+  background: var(--garnet);
+  color: var(--cream);
+  font-weight: 800;
+  border-radius: 10px;
+}
+
+/* the sheet is dark, so its button is cream */
+.settle-sheet button.card-button {
+  background: var(--cream);
+  color: var(--ink);
+  font-weight: 800;
+  border-radius: 10px;
+}
+
+.settle-sheet button.card-button:disabled {
+  background: transparent;
+  color: var(--cream-muted);
+}
+
+.settle-sheet,
+.settle-sheet .settle-confirm,
+.settle-sheet-question {
+  color: var(--cream);
+}
+
+.settle-sheet .muted {
+  color: var(--cream-muted);
+}
