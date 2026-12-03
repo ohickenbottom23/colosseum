@@ -5,9 +5,10 @@
 import { describe, it, expect } from "vitest";
 
 const PROJECT = "demo-colosseum";
-const AUTH = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1";
-const FUNCTIONS = `http://127.0.0.1:5001/${PROJECT}/us-central1`;
-const FIRESTORE = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents`;
+// emulators:exec sets these hosts. the functions port can be moved with FUNCTIONS_EMULATOR_PORT
+const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "127.0.0.1:9099"}/identitytoolkit.googleapis.com/v1`;
+const FUNCTIONS = `http://127.0.0.1:${process.env.FUNCTIONS_EMULATOR_PORT ?? 5001}/${PROJECT}/us-central1`;
+const FIRESTORE = `http://${process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080"}/v1/projects/${PROJECT}/databases/(default)/documents`;
 const DAY = 24 * 60 * 60 * 1000;
 
 // "owner" is the emulator's admin token, it skips the security rules.
@@ -845,5 +846,386 @@ describe("the app's posts in the arena chat", { timeout: 60000 }, () => {
     const { jake, callId, arenaId } = await settledThreeWay();
     await callFunction("disputeCall", jake.token, { predictionId: callId });
     expect(await chat(arenaId)).toContainEqual(expect.objectContaining({ kind: "dispute", uid: jake.uid, callId }));
+  });
+});
+
+// ---------- avatars ----------
+
+// set fields on a user directly (as the admin) to start from a known spot
+async function setUserFields(uid: string, fields: Record<string, unknown>) {
+  const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
+  await fetch(`${FIRESTORE}/users/${uid}?${mask}`, { method: "PATCH", headers: ADMIN, body: JSON.stringify({ fields }) });
+}
+
+const LOOK = { skin: "tan", hair: "short", hairColor: "#3B2618", eyes: "dot", mouth: "smile", shirt: "#F7F0E3", bg: "#5B8FC7", items: [] as string[] };
+
+async function avatarItems(uid: string): Promise<string[]> {
+  const f = (await readDoc(`users/${uid}`)).fields;
+  return (f.avatar.mapValue.fields.items.arrayValue.values ?? []).map((v: { stringValue: string }) => v.stringValue);
+}
+
+describe("avatars", { timeout: 60000 }, () => {
+  it("a new player gets a free avatar and a best rank of Recruit", async () => {
+    const nora = await newPlayer("Nora");
+    const f = (await readDoc(`users/${nora.uid}`)).fields;
+    expect(f.avatar.mapValue.fields.skin.stringValue).toBeTruthy();
+    expect(await avatarItems(nora.uid)).toEqual([]);
+    expect(Number(f.peakRank.integerValue)).toBe(1);
+    // and it's on their public profile
+    expect((await readDoc(`profiles/${nora.uid}`)).fields.avatar.mapValue.fields.skin.stringValue).toBeTruthy();
+  });
+
+  it("saves free gear, turns down Plus gear without Plus, and rank gear before the rank", async () => {
+    const nora = await newPlayer("Nora");
+    expect(await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["beanie"] } })).toEqual({ result: { ok: true } });
+    expect(await avatarItems(nora.uid)).toEqual(["beanie"]);
+
+    expect(await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["shades"] } })).toEqual({ error: "Shades needs Plus" });
+    expect(await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["laurel"] } })).toEqual({ error: "Laurel is earned by rank" });
+    expect(await avatarItems(nora.uid)).toEqual(["beanie"]);
+
+    // once their best rank reaches Champion, the laurel is theirs
+    await setUserFields(nora.uid, { peakRank: { integerValue: "4" } });
+    expect(await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["laurel"] } })).toEqual({ result: { ok: true } });
+  });
+
+  it("only takes the avatar fields it knows", async () => {
+    const nora = await newPlayer("Nora");
+    await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, glory: 9999 } });
+    const f = (await readDoc(`users/${nora.uid}`)).fields;
+    expect(f.avatar.mapValue.fields.glory).toBeUndefined();
+    expect(Number(f.glory.integerValue ?? f.glory.doubleValue)).toBe(100);
+  });
+
+  it("players from before avatars get one, and their best rank starts at their rank", async () => {
+    const nora = await newPlayer("Nora");
+    // make them look like an old player: no avatar or best rank yet, and already a Centurion
+    await fetch(`${FIRESTORE}/users/${nora.uid}?updateMask.fieldPaths=avatar&updateMask.fieldPaths=peakRank&updateMask.fieldPaths=rankTier`, {
+      method: "PATCH",
+      headers: ADMIN,
+      body: JSON.stringify({ fields: { rankTier: { integerValue: "3" } } }),
+    });
+    await callFunction("ensureUser", nora.token, { timeZone: "America/Chicago" });
+    const f = (await readDoc(`users/${nora.uid}`)).fields;
+    expect(f.avatar).toBeTruthy();
+    expect(Number(f.peakRank.integerValue)).toBe(3);
+  });
+});
+
+// ---------- Colosseum Plus ----------
+
+async function userField(uid: string, field: string) {
+  const v = (await readDoc(`users/${uid}`)).fields[field];
+  if (!v) return undefined;
+  return v.booleanValue ?? v.stringValue ?? (v.integerValue !== undefined ? Number(v.integerValue) : v);
+}
+
+describe("Plus", { timeout: 60000 }, () => {
+  it("new players start without Plus and with their free Plus call", async () => {
+    const nora = await newPlayer("Nora");
+    expect(await userField(nora.uid, "plusOwned")).toBe(false);
+    expect(await userField(nora.uid, "freePlusCall")).toBe("unused");
+  });
+
+  it("buyPlus turns it on, and off again for testing, which takes off Plus gear", async () => {
+    const nora = await newPlayer("Nora");
+    expect(await callFunction("buyPlus", nora.token, {})).toEqual({ result: { plusOwned: true } });
+    expect(await userField(nora.uid, "plusOwned")).toBe(true);
+    await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, items: ["shades", "headband"] } });
+
+    expect(await callFunction("buyPlus", nora.token, { on: false })).toEqual({ result: { plusOwned: false } });
+    expect(await userField(nora.uid, "plusOwned")).toBe(false);
+    expect(await avatarItems(nora.uid)).toEqual(["headband"]);
+    expect(await callFunction("buyPlus", null, {})).toEqual({ error: "Sign in first" });
+  });
+
+  it("a brand new player from someone's link counts once, and existing players don't count", async () => {
+    const maya = await newPlayer("Maya");
+    const nora = await signIn("Nora");
+    await callFunction("ensureUser", nora.token, { timeZone: "America/Chicago", referrer: maya.uid });
+    // opening the app again (or another link) doesn't count again
+    await callFunction("ensureUser", nora.token, { timeZone: "America/Chicago", referrer: maya.uid });
+    expect(await userField(nora.uid, "referredBy")).toBe(maya.uid);
+    expect(await userField(maya.uid, "referralCount")).toBe(1);
+
+    // someone who already had an account doesn't count
+    const jake = await newPlayer("Jake");
+    await callFunction("ensureUser", jake.token, { timeZone: "America/Chicago", referrer: maya.uid });
+    expect(await userField(maya.uid, "referralCount")).toBe(1);
+
+    // you can't refer yourself, or someone who doesn't exist
+    const sam = await signIn("Sam");
+    await callFunction("ensureUser", sam.token, { timeZone: "America/Chicago", referrer: sam.uid });
+    expect(await userField(sam.uid, "referredBy")).toBeUndefined();
+    const ava = await signIn("Ava");
+    await callFunction("ensureUser", ava.token, { timeZone: "America/Chicago", referrer: "nobody-here" });
+    expect(await userField(ava.uid, "referredBy")).toBeUndefined();
+  });
+});
+
+// ---------- over/under calls and the free Plus call ----------
+
+async function overUnder(ctx: Awaited<ReturnType<typeof setUp>>, who: { token: string }, extra: object = {}) {
+  return callFunction("createCall", who.token, {
+    arenaId: ctx.arenaId,
+    text: "Flags pulled Thursday",
+    subjectId: ctx.jake.uid,
+    deadline: Date.now() + DAY,
+    side: "yes",
+    stake: 0,
+    kind: "overUnder",
+    number: 4.5,
+    ...extra,
+  });
+}
+
+async function bellTypes(uid: string): Promise<string[]> {
+  return (await listDocs(`users/${uid}/notifications`)).map((n) => n.type as string);
+}
+
+describe("over/under calls", { timeout: 60000 }, () => {
+  it("a free player posts one with their free Plus call, and can't post a second", async () => {
+    const ctx = await setUp();
+    const made = await overUnder(ctx, ctx.maya);
+    const callId = made.result.id;
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe(callId);
+    const call = (await readDoc(`predictions/${callId}`)).fields;
+    expect(call.kind.stringValue).toBe("overUnder");
+    expect(Number(call.number.doubleValue)).toBe(4.5);
+    expect(call.usedFreePlusCall.booleanValue).toBe(true);
+
+    expect(await overUnder(ctx, ctx.maya)).toEqual({ error: "That kind of call needs Plus" });
+  });
+
+  it("Plus owners post as many as they want and never use the free call", async () => {
+    const ctx = await setUp();
+    await callFunction("buyPlus", ctx.maya.token, {});
+    expect((await overUnder(ctx, ctx.maya)).result.id).toBeTruthy();
+    expect((await overUnder(ctx, ctx.maya)).result.id).toBeTruthy();
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe("unused");
+  });
+
+  it("the number has to end in .5, and the sides are OVER (yes) and UNDER (no)", async () => {
+    const ctx = await setUp();
+    expect(await overUnder(ctx, ctx.maya, { number: 4 })).toEqual({ error: "The number has to end in .5" });
+    expect(await overUnder(ctx, ctx.maya, { side: "a" })).toEqual({ error: "Pick your side" });
+    // a failed post doesn't use up the free call
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe("unused");
+    const callId = (await overUnder(ctx, ctx.maya)).result.id;
+    expect(await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "over", stake: 5 })).toEqual({ error: "Pick a side" });
+    expect(await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "no", stake: 5 })).toEqual({ result: { ok: true } });
+  });
+
+  it("settles like yes/no: UNDER wins the pot", async () => {
+    const ctx = await setUp();
+    const callId = (await overUnder(ctx, ctx.maya, { stake: 10 })).result.id;
+    const sam = await newPlayer("Sam");
+    await callFunction("joinArena", sam.token, { code: ctx.inviteCode });
+    await callFunction("takeSide", sam.token, { predictionId: callId, side: "no", stake: 10 });
+    await setDeadline(callId, Date.now() - 1000);
+    expect(await callFunction("resolveCall", ctx.maya.token, { predictionId: callId, outcome: "no" })).toEqual({ result: { status: "resolved" } });
+    expect(await tokensOf(sam.uid)).toBe(50 - 10 + 20);
+  });
+
+  it("the free call comes back (with a bell note) when the call doesn't count", async () => {
+    const ctx = await setUp();
+    const callId = (await overUnder(ctx, ctx.maya)).result.id;
+    // the person it's about takes it down
+    await callFunction("deleteCall", ctx.jake.token, { predictionId: callId });
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe("unused");
+    expect(await bellTypes(ctx.maya.uid)).toContain("plus_back");
+  });
+
+  it("but not when the creator lets it run out without settling", async () => {
+    const ctx = await setUp();
+    const callId = (await overUnder(ctx, ctx.maya)).result.id;
+    await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "no", stake: 5 });
+    await setDeadline(callId, Date.now() - 3 * DAY);
+    await callFunction("runSweep", ctx.maya.token, {});
+    expect((await readDoc(`predictions/${callId}`)).fields.voidReason.stringValue).toBe("not_resolved");
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe(callId);
+    expect(await bellTypes(ctx.maya.uid)).not.toContain("plus_back");
+  });
+});
+
+// ---------- multiple choice calls ----------
+
+async function multiChoice(ctx: Awaited<ReturnType<typeof setUp>>, extra: object = {}) {
+  return callFunction("createCall", ctx.maya.token, {
+    arenaId: ctx.arenaId,
+    text: "Who leaves the party first?",
+    deadline: Date.now() + DAY,
+    side: "a",
+    stake: 10,
+    kind: "multi",
+    options: [{ uid: ctx.jake.uid }, { text: "Nobody" }],
+    ...extra,
+  });
+}
+
+describe("multiple choice calls", { timeout: 60000 }, () => {
+  it("saves the options with labels and uses the free Plus call", async () => {
+    const ctx = await setUp();
+    const callId = (await multiChoice(ctx)).result.id;
+    const call = (await readDoc(`predictions/${callId}`)).fields;
+    const options = call.options.arrayValue.values.map((v: { mapValue: { fields: Record<string, { stringValue?: string }> } }) => v.mapValue.fields);
+    expect(options.map((o: Record<string, { stringValue?: string }>) => o.label.stringValue)).toEqual(["Jake", "Nobody"]);
+    expect(options.map((o: Record<string, { stringValue?: string }>) => o.id.stringValue)).toEqual(["a", "b"]);
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe(callId);
+  });
+
+  it("checks the options on the server", async () => {
+    const ctx = await setUp();
+    await callFunction("buyPlus", ctx.maya.token, {});
+    expect(await multiChoice(ctx, { options: [{ text: "Only one" }] })).toEqual({ error: "Give it 2 to 4 options" });
+    expect(await multiChoice(ctx, { options: [{ uid: "stranger" }, { text: "Nobody" }] })).toEqual({ error: "A person option has to be in this arena" });
+    expect(await multiChoice(ctx, { options: [{ uid: ctx.maya.uid }, { text: "Nobody" }] })).toEqual({ error: "You can't make a call about yourself" });
+    expect(await multiChoice(ctx, { side: "c" })).toEqual({ error: "Pick your side" });
+  });
+
+  it("picks are option ids, and the winning option takes the pot", async () => {
+    const ctx = await setUp();
+    const callId = (await multiChoice(ctx)).result.id;
+    expect(await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "yes", stake: 5 })).toEqual({ error: "Pick a side" });
+    const sam = await newPlayer("Sam");
+    await callFunction("joinArena", sam.token, { code: ctx.inviteCode });
+    await callFunction("takeSide", sam.token, { predictionId: callId, side: "b", stake: 20 });
+    await setDeadline(callId, Date.now() - 1000);
+    expect(await callFunction("resolveCall", ctx.maya.token, { predictionId: callId, outcome: "b" })).toEqual({ result: { status: "resolved" } });
+    expect(await tokensOf(sam.uid)).toBe(50 - 20 + 30);
+  });
+
+  it("a person option picking on the call is marked as on themselves", async () => {
+    const ctx = await setUp();
+    const callId = (await multiChoice(ctx)).result.id;
+    await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "a", stake: 5 });
+    expect((await readDoc(`predictions/${callId}/positions/${ctx.jake.uid}`)).fields.onSelf.booleanValue).toBe(true);
+  });
+
+  it("It didn't happen refunds everyone and gives the free Plus call back", async () => {
+    const ctx = await setUp();
+    const callId = (await multiChoice(ctx)).result.id;
+    await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "b", stake: 5 });
+    await setDeadline(callId, Date.now() - 1000);
+    expect(await callFunction("resolveCall", ctx.maya.token, { predictionId: callId, outcome: "none" })).toEqual({ result: { status: "void" } });
+    expect((await readDoc(`predictions/${callId}`)).fields.voidReason.stringValue).toBe("didnt_happen");
+    expect(await tokensOf(ctx.jake.uid)).toBe(50);
+    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe("unused");
+  });
+
+  it("a dispute names the option, and a vote can overturn it to that option", async () => {
+    const ctx = await setUp();
+    const callId = (await multiChoice(ctx)).result.id;
+    const sam = await newPlayer("Sam");
+    await callFunction("joinArena", sam.token, { code: ctx.inviteCode });
+    await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "b", stake: 10 });
+    await callFunction("takeSide", sam.token, { predictionId: callId, side: "b", stake: 10 });
+    await setDeadline(callId, Date.now() - 1000);
+    await callFunction("resolveCall", ctx.maya.token, { predictionId: callId, outcome: "a" });
+
+    expect(await callFunction("disputeCall", ctx.jake.token, { predictionId: callId })).toEqual({ error: "Pick what really happened" });
+    expect(await callFunction("disputeCall", ctx.jake.token, { predictionId: callId, side: "b" })).toEqual({ result: { status: "disputed" } });
+    expect(await callFunction("voteOnDispute", sam.token, { predictionId: callId, side: "c" })).toEqual({ error: "Pick what really happened" });
+    expect(await callFunction("voteOnDispute", sam.token, { predictionId: callId, side: "b" })).toEqual({ result: { status: "finished" } });
+    const call = (await readDoc(`predictions/${callId}`)).fields;
+    expect(call.outcome.stringValue).toBe("b");
+    expect(call.disputeResult.stringValue).toBe("flipped");
+    // jake and sam split maya's 10
+    expect(await tokensOf(sam.uid)).toBe(50 - 10 + 15);
+  });
+});
+
+// ---------- repeat calls ----------
+
+async function setField(path: string, field: string, value: Record<string, unknown>) {
+  await fetch(`${FIRESTORE}/${path}?updateMask.fieldPaths=${field}`, { method: "PATCH", headers: ADMIN, body: JSON.stringify({ fields: { [field]: value } }) });
+}
+
+describe("repeat calls", { timeout: 60000 }, () => {
+  async function repeating(ctx: Awaited<ReturnType<typeof setUp>>) {
+    await callFunction("buyPlus", ctx.maya.token, {});
+    const made = await callFunction("createCall", ctx.maya.token, {
+      arenaId: ctx.arenaId,
+      text: "Jake hits the gym 4 times",
+      subjectId: ctx.jake.uid,
+      deadline: Date.now() + 3 * DAY,
+      side: "no",
+      stake: 10,
+      repeat: true,
+    });
+    return made.result.id as string;
+  }
+  const openCalls = async (arenaId: string) =>
+    (await listDocs("predictions")).filter((c) => c.arenaId === arenaId && c.status === "open");
+
+  it("needs Plus, not just the free Plus call", async () => {
+    const ctx = await setUp();
+    const made = await callFunction("createCall", ctx.maya.token, {
+      arenaId: ctx.arenaId, text: "Again", subjectLabel: "x", deadline: Date.now() + DAY, side: "yes", stake: 0, repeat: true,
+    });
+    expect(made).toEqual({ error: "Repeat calls need Plus" });
+  });
+
+  it("posts a fresh copy a week later with the creator's same pick at 0 tokens", async () => {
+    const ctx = await setUp();
+    const callId = await repeating(ctx);
+    const first = (await readDoc(`predictions/${callId}`)).fields;
+    expect(first.repeating.booleanValue).toBe(true);
+    // pretend the next post time came
+    await setField(`predictions/${callId}`, "repeatNextAt", { integerValue: String(Date.now() - 1000) });
+    expect(await callFunction("runRepeats", ctx.maya.token, {})).toEqual({ result: { posted: 1 } });
+
+    const copy = (await openCalls(ctx.arenaId)).find((c) => c.text === "Jake hits the gym 4 times" && c.id !== callId)!;
+    expect(copy.repeating).toBe(true);
+    expect(copy.deadline).toBe(Number(first.deadline.integerValue) + 7 * DAY);
+    expect(copy.closesAt).toBe(Number(first.closesAt.integerValue) + 7 * DAY);
+    const pick = (await readDoc(`predictions/${copy.id}/positions/${ctx.maya.uid}`)).fields;
+    expect(pick.side.stringValue).toBe("no");
+    expect(Number(pick.stake.integerValue)).toBe(0);
+    // the old one hands the chain over, so running it again posts nothing
+    expect((await readDoc(`predictions/${callId}`)).fields.repeating.booleanValue).toBe(false);
+    expect(await callFunction("runRepeats", ctx.maya.token, {})).toEqual({ result: { posted: 0 } });
+  });
+
+  it("stops if the creator loses Plus", async () => {
+    const ctx = await setUp();
+    const callId = await repeating(ctx);
+    await callFunction("buyPlus", ctx.maya.token, { on: false });
+    expect((await readDoc(`predictions/${callId}`)).fields.repeating.booleanValue).toBe(false);
+  });
+
+  it("stops when the person it's about leaves, and the creator can turn it off", async () => {
+    const ctx = await setUp();
+    const callId = await repeating(ctx);
+    expect(await callFunction("stopRepeat", ctx.jake.token, { predictionId: callId })).toEqual({
+      error: "Only the person who made the call can stop it repeating",
+    });
+    expect(await callFunction("stopRepeat", ctx.maya.token, { predictionId: callId })).toEqual({ result: { ok: true } });
+    expect((await readDoc(`predictions/${callId}`)).fields.repeating.booleanValue).toBe(false);
+
+    const second = await repeating(ctx);
+    await callFunction("leaveArena", ctx.jake.token, { arenaId: ctx.arenaId });
+    expect((await readDoc(`predictions/${second}`)).fields.repeating.booleanValue).toBe(false);
+  });
+});
+
+// ---------- the bell: rank gear unlocked ----------
+
+describe("rank gear in the bell", { timeout: 60000 }, () => {
+  it("reaching Champion for the first time unlocks the laurel, and only once", async () => {
+    const ctx = await setUp();
+    // jake is a Centurion just under Champion, with a best rank of Centurion
+    await setRank(ctx.jake.uid, 399, 3, false);
+    await setUserFields(ctx.jake.uid, { peakRank: { integerValue: "3" } });
+    await playOne(ctx, 50, "no"); // jake wins with a big stake
+    expect((await rankOf(ctx.jake.uid)).rankTier).toBe(4);
+    expect(await userField(ctx.jake.uid, "peakRank")).toBe(4);
+    const texts = (await listDocs(`users/${ctx.jake.uid}/notifications`)).filter((n) => n.type === "gear_unlocked").map((n) => n.text);
+    expect(texts).toEqual(["You made Champion · The laurel is unlocked for your avatar"]);
+
+    // dropping and climbing back doesn't say it again
+    await setRank(ctx.jake.uid, 399, 3, false);
+    await playOne(ctx, 50, "no");
+    expect((await listDocs(`users/${ctx.jake.uid}/notifications`)).filter((n) => n.type === "gear_unlocked")).toHaveLength(1);
   });
 });

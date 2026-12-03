@@ -70,7 +70,7 @@ export default function MembersPanel({
         {members.map((u) => (
           <li key={u.uid}>
             <div className="member-row">
-              <Avatar face={{ uid: u.uid, name: u.displayName, photoURL: u.photoURL }} size={32} link />
+              <Avatar face={{ uid: u.uid, name: u.displayName, avatar: u.avatar }} size={32} link />
               <span className="member-name">
                 {u.uid === myUid ? "You" : u.displayName}
                 {u.uid === arena.ownerId && <span className="owner-tag">Owner</span>}

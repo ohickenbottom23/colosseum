@@ -66,3 +66,19 @@ export function rankDownText(tier: number): string {
 export function onTheLineText(tier: number): string {
   return `You're on the line in ${rankName(tier)}. One more miss drops you.`;
 }
+
+// "Your free Plus call is back. Nobody took the other side, so it didn't count."
+export function freeCallBackText(reason: string): string {
+  const why: Record<string, string> = {
+    no_takers: "Nobody took the other side, so it didn't count.",
+    subject_killed: "The person it was about took it down.",
+    member_left: "Someone it depended on left the arena.",
+    didnt_happen: "It didn't happen, so it didn't count.",
+  };
+  return `Your free Plus call is back. ${why[reason] ?? "Your call didn't count."}`;
+}
+
+// "You made Champion · The laurel is unlocked for your avatar"
+export function gearUnlockedText(tier: number, gearName: string): string {
+  return `You made ${rankName(tier)} · The ${gearName.toLowerCase()} is unlocked for your avatar`;
+}

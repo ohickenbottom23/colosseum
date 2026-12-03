@@ -1,11 +1,15 @@
 import { ReactionType } from "./reactions";
+import { AvatarLook } from "./avatars";
+import { CallKind, CallOption } from "./kinds";
 // Firestore layout
 // users/{uid}
 // arenas/{arenaId}
 // predictions/{predictionId}
 // predictions/{predictionId}/positions/{uid}
 
-export type Side = "yes" | "no";
+// "yes" or "no" (OVER is "yes" and UNDER is "no" on an over/under), or an option's id ("a" to "d")
+// on a multiple choice call
+export type Side = string;
 
 export type PredictionStatus =
   | "open" // taking sides
@@ -18,12 +22,19 @@ export type VoidReason =
   | "no_takers" // nobody but the creator joined
   | "not_resolved" // creator missed the 48 hour window
   | "subject_killed" // the person it was about deleted it
-  | "member_left"; // the person who made it, or the person it was about, left the arena
+  | "member_left" // the person who made it, or the person it was about, left the arena
+  | "didnt_happen"; // multiple choice: the creator said none of the options happened
 
 export interface User {
   uid: string;
   displayName: string;
-  photoURL: string | null;
+  photoURL: string | null; // from Google. saved but never shown anymore, everyone has a cartoon avatar
+  avatar?: AvatarLook; // their cartoon avatar. only saveAvatar (and ensureUser, the first time) writes it
+  peakRank?: number; // the best rank they've ever had. only goes up, so rank gear stays unlocked
+  plusOwned?: boolean; // Colosseum Plus. only Cloud Functions set it (buyPlus)
+  freePlusCall?: string; // "unused", or the id of the call it was used on. missing counts as "unused"
+  referredBy?: string; // who invited them, if they made their account from someone's invite link
+  referralCount?: number; // how many brand new players signed up from their invite links
   glory: number;
   tokens: number;
   wins: number;
@@ -60,16 +71,23 @@ export interface Prediction {
   subjectId: string | null; // uid if it's about a person, null if it's about anything else
   subjectLabel: string | null; // what to show when subjectId is null, like "the weather"
   arenaId: string; // the arena it was posted to
+  kind?: CallKind; // missing means "yesNo" (every call from before Plus)
+  number?: number; // over/under: the number, always ending in .5
+  options?: CallOption[]; // multiple choice: 2 to 4 options
   deadline: number;
   status: PredictionStatus;
   outcome: Side | null;
   voidReason: VoidReason | null;
   createdAt: number;
+  repeating?: boolean; // Plus: a fresh copy posts every week. only the newest copy in the chain has it on
+  repeatNextAt?: number; // when the next copy posts
+  usedFreePlusCall?: boolean; // posted with the creator's free Plus call (they get it back if it doesn't count)
   closesAt?: number; // when picks close. chosen when it's posted and never changed (older calls close halfway)
   resolvedAt: number | null;
   // disputes. a call can be disputed once, in the 24 hours after it's settled
   disputedBy?: string;
   disputedAt?: number;
+  disputeSide?: Side; // what the disputer says really happened (always the other side on yes/no)
   votes?: Record<string, Side>; // uid -> what they say really happened. anyone in the arena can vote
   disputeResult?: "upheld" | "flipped"; // how the vote came out (a tie keeps the creator's result)
 }
@@ -124,7 +142,7 @@ export interface SettledLine {
 
 export interface ChatMessage {
   id: string;
-  kind: "text" | "call" | "settled" | "dispute";
+  kind: "text" | "call" | "settled" | "dispute" | "taunt" | "emote"; // taunt and emote: Plus only, text is the id
   uid: string; // who sent it, or who the card is about (who posted, settled, or disputed the call)
   text?: string;
   callId?: string;
@@ -137,9 +155,9 @@ export interface ChatMessage {
 // previews/{callId}: what anyone with a shared call link can see before signing in.
 // written only by Cloud Functions, only while the call is open, and with only these fields
 export interface PreviewFace {
-  uid: string; // so a face with no photo gets its usual color
+  uid: string; // so someone without a saved avatar gets their usual stand-in
   name: string; // first name only
-  photoURL: string | null;
+  avatar: AvatarLook | null;
   onSelf?: boolean; // the person the call is about, on their own call
 }
 
@@ -151,6 +169,9 @@ export interface PublicPreview {
   closesAt: number; // when picks close, so a closed call never says "be first"
   yes: { faces: PreviewFace[]; total: number; multiplier: number | null }; // total = tokens on that side
   no: { faces: PreviewFace[]; total: number; multiplier: number | null };
+  kind?: CallKind; // Plus kinds say OVER / UNDER, or show their options
+  number?: number;
+  options?: { id: string; label: string; face: PreviewFace | null; faces: PreviewFace[]; total: number; multiplier: number | null }[];
   reactions: number;
 }
 
@@ -159,7 +180,7 @@ export interface PublicPreview {
 export interface Profile {
   uid: string;
   name: string; // first name only
-  photoURL: string | null;
+  avatar: AvatarLook | null;
   glory: number;
   rankTier: number;
   onTheLine: boolean;
@@ -177,7 +198,7 @@ export interface GlorySnapshot {
 
 // users/{uid}/notifications/{id}: the bell. written only by Cloud Functions, and only for
 // the important stuff. the player can only mark them read
-export type NotificationType = "tokens" | "settled" | "rank_up" | "rank_down" | "on_the_line";
+export type NotificationType = "tokens" | "settled" | "rank_up" | "rank_down" | "on_the_line" | "plus_back" | "gear_unlocked";
 
 export interface BellNotification {
   id: string;

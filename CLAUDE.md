@@ -37,6 +37,18 @@ Calls
 - When picks close is chosen on Make a call: Halfway (the default), Right before (at the settle time), or a time they pick. It's saved on the call as `closesAt` when it's posted and never changes. It can't be after the settle time, and picks stay open at least 5 minutes. Calls from before this was a choice close halfway.
 - Posted to exactly one arena. Only its members can see it, pick a side, or react. A call about a person needs that person to be in the arena.
 
+Kinds of calls (`src/lib/kinds.ts`, `kind` on the call, missing means yes/no)
+- Yes or no: the normal one.
+- Over/under (Plus): what's being counted, plus a number that always ends in .5 (set with − and +) so there's no tie. OVER is saved as "yes" and UNDER as "no", so the pot, multipliers, Glory, settling, and disputes are exactly yes/no. Everywhere a side shows it says OVER / UNDER, with "5 or more" / "4 or fewer" where there's room. The number is labeled "THE NUMBER" (never "line"). Settle buttons say "It went over" / "It went under".
+- Multiple choice (Plus): a question plus 2 to 4 options. An option is a person in the arena (their face) or short text up to 30 characters (the warm #8C6A2E circle). Each option is saved with an id ("a" to "d") and a label, and a pick's side is the option id. It's not about one subject, so cards show who made it. You can't be an option on your own call, and a person who's an option counts like a subject: they can take it down, and their own pick is `onSelf` (tokens only).
+  - Pot math is the same rule: everyone on the winning option splits the losers' tokens by stake, each option's return is pot ÷ that option's total, an empty option says "be first", and if nobody picked the winner the pot disappears. contrarian = share of other players on a different option.
+  - Settling is a sheet: pick which option happened, or "It didn't happen (refund everyone)" (voided as `didnt_happen`, which gives a free Plus call back), then the normal confirm step.
+  - A dispute names the option the disputer thinks won (`disputeSide` on the call). The arena votes between the creator's result and that one, same majority and tie rules. On yes/no and over/under `disputeSide` is always the other side.
+  - Cards, chat, and the call page show a bar per option (`OptionBars`) instead of the ring.
+- Repeat calls (Plus, `src/lib/repeats.ts`): "Post this call every week" on Make a call (locked with the PLUS tag for free players, and the free Plus call doesn't cover it). A fresh copy posts every week at noon in the creator's timezone, on the weekday it was first posted (never later than an hour before the copy's picks close). The copy has the same text, kind, number or options, and subject, with the settle and picks close times a week later, and the creator's same side or option at 0 tokens. Each copy settles on its own. Only the newest copy has `repeating` on, with `repeatNextAt`. `repeatCalls` runs every hour (`runRepeats` in the emulator). It stops when the creator turns it off on the call page (`stopRepeat`), loses Plus, leaves the arena, or the person it's about leaves or takes it down. Repeating calls show "↻ Every Friday".
+- Every label for a side goes through `sideName`, `sideHint`, and `settleLabel`, and `SidePill` draws one, so new kinds only need changes there.
+- Plus kinds need Plus or the free Plus call, checked in `createCall` on the server.
+
 Playing
 - Stake any whole number of tokens you have. The stake comes out of your balance right away.
 - The creator backs their own call when posting, and that one pick can be 0 tokens, so running out never stops anyone making a call. Everyone else puts in at least 1. A 0 stake wins and loses no tokens and no Glory.
@@ -75,6 +87,21 @@ Glory
 - A pick on a call about yourself gets 0 Glory either way (see Calls)
 - Leaderboard score = glory x (wins + 5) / (calls + 10), all time
 
+Colosseum Plus (`src/lib/plus.ts`)
+- A one-time $4.99 unlock (`plusOwned` on the user, only Cloud Functions set it). Plus never helps anyone win a call. It unlocks over/under and multiple choice calls, repeat calls, Plus avatar gear, and taunts and emotes in chat. Free players keep everything else.
+- It's a prototype: there's no payment anywhere. The store (`/plus`) calls `buyPlus`, which just turns it on, and says so under the button. "Turn Plus off (testing)" in the account sheet calls `buyPlus` with `{ on: false }`, which also takes off Plus gear and stops repeat calls. No ads, ever.
+- Anywhere a Plus feature is locked, tapping it opens the store.
+- Referrals: invite links carry who shared them (`r=uid`). A brand new account made from one saves `referredBy` and adds 1 to the sharer's `referralCount` (only in `ensureUser` when the account is first made, never for yourself). At 5 or more the store's button says "Get Plus · $1.99".
+- The free Plus call: everyone gets one over/under or multiple choice call without Plus (`freePlusCall`: `"unused"`, or the call id it went on; missing means unused). Plus owners never use it. Home shows "You have 1 free Plus call" until it's used. If that call is voided for any reason except the creator missing the settle window, it comes back (`finishCall`) with a bell notification.
+
+Avatars (`src/lib/avatars.ts`)
+- Every player has a simple cartoon avatar (GamePigeon style) instead of a profile photo. It's everywhere a face shows up.
+- Saved on the user as `avatar`: `skin` (fair, light, tan, brown, deep), `hair` (short, messy, buzz, curly, long) and `hairColor`, `eyes` (dot, happy, sly), `mouth` (smile, grin, smirk), `shirt` and `bg` from small fixed palettes, and `items` (gear ids).
+- Gear: free (headband, beanie), Plus (backwards cap, shades, gold chain, gladiator helmet), and earned by rank (laurel at Champion, gold ring at Legend). Rank gear can never be bought. One thing on your head at a time.
+- `peakRank` on the user is their best rank ever. It only goes up, so rank gear stays unlocked after a drop. The settle and vote paths raise it.
+- New players get a random free avatar in `ensureUser`. Players from before avatars get one (and `peakRank` from their rank) the next time they open the app.
+- The builder is `/avatar` (Skin, Hair, Face, Gear, Colors), opened from "Edit avatar" on Record and the account sheet. It saves through `saveAvatar`, which checks every piece on the server (`checkAvatar`). Locked Plus gear opens the store.
+
 Ranks (logic in `src/lib/ranks.ts`, tiers in `RANKS` in `src/lib/constants.ts`)
 - I Recruit 100, II Gladiator 150, III Centurion 250, IV Champion 400, V Legend 600 (the number is the Glory floor)
 - Crossing a higher rank's floor ranks you up right away (it can skip ranks)
@@ -92,7 +119,7 @@ Screens and navigation
   - You see someone's picks only in arenas you share with them, enforced by the rules on positions (`arenaId` has to be one of your arenas). With no arena in common you only see their public profile: rank, Glory, stats, and the Glory chart.
   - `profiles/{uid}` (public profile) and `profiles/{uid}/glory` (a snapshot whenever Glory changes) are written only by Cloud Functions. Best win and streak live on the player record too.
 - Arenas: the arena switcher, members and call count, a Settings sheet (rename and remove people for whoever made it, leave, new arena), the podium and standings, and the arena's history (every call, with your Glory change, "Sat out", or "Refunded", and nothing for picks on yourself).
-- The bell: `users/{uid}/notifications`, written only by Cloud Functions, for daily tokens, a call you were in settling (or a vote changing it), rank up or down, and the on-the-line warning. Nothing else goes in it. `announcements` are written by hand in the console and everyone signed in can read them. Players can only mark their own notifications read and save when they last read announcements (`users/{uid}/bell/state`).
+- The bell: `users/{uid}/notifications`, written only by Cloud Functions, for daily tokens, a call you were in settling (or a vote changing it), rank up or down, the on-the-line warning, "Your free Plus call is back" (`plus_back`), and "You made Champion · The laurel is unlocked for your avatar" (`gear_unlocked`, the first time `peakRank` reaches Champion or Legend, which opens the avatar builder). Nothing else goes in it. `announcements` are written by hand in the console and everyone signed in can read them. Players can only mark their own notifications read and save when they last read announcements (`users/{uid}/bell/state`).
 
 Result moment
 - The first time someone opens the app after a call they were in settles, home sends them to the full result screen (`/result/{id}`): Called it or Not this time, Glory change, rank bar moving up or down, who was right and who missed, Share to the group chat.
@@ -103,6 +130,8 @@ Chat
 - The Chat tab: a garnet header (arena switcher, "Maya, Jake, Sam and you", member faces), a white message area (others' bubbles #F2ECE4 with face and name, mine garnet on the right, day labels), and a white input bar with a gold send button. The newest 50 load live, older ones load 50 at a time when you scroll up.
 - The Chat tab shows an unread count: messages from other people newer than when you last had that arena's chat open (`users/{uid}/chatReads/{arenaId}`, only you write yours).
 - The app posts three kinds of cards, only ever from Cloud Functions (people can't write them): a call was posted (gold border, ring, picks close, big YES / NO that open the pick), a call settled (the result, who settled it or "Changed by a vote", and "Riley called it +30 GLORY" / "Sam missed −5" for everyone who picked), and a dispute to vote on (vote YES / NO right from the card, with a confirm). Refunds post nothing.
+
+- Plus taunts and emotes (`src/lib/taunts.ts`): the 🙂 button on the chat input opens a tray with Taunts (PLUS), Emotes (PLUS), and Reactions. Taunts are six big cards (BOW DOWN, TOLD YOU, SIT DOWN, RUN IT BACK, EASY, GG) with the sender's avatar and the word in gold Anton on garnet, shown in chat with a small "PLUS taunt" label. Emotes are big emoji (👑 🏛️ ⚔️ 🛡️ 🏆 🐐). They're messages with `kind: "taunt"` or `"emote"` and the id as `text`. The rules only let `plusOwned` members send them, only from the lists. Free players see them locked, and tapping one opens the store. You can delete your own like any message.
 
 Reactions
 - The set, in order: ❤️ 😭 😂 🔥 💀 🧢 👀 No shot, Lock it, Cap (`src/lib/reactions.ts`). On calls (call page, home cards, the Waiting on results sheet) and on every chat message and card.
@@ -123,6 +152,7 @@ Friends will try to cheat. Clients must never write glory, tokens, wins, calls, 
 - Taking a side (deducting tokens and writing the position) happens in one transaction
 - Settling, voiding, and the daily grant happen in Cloud Functions
 - Firestore rules block clients from editing those fields
+- `avatar`, `peakRank`, and every Plus field on the user are written only by Cloud Functions (users can't write their own doc at all)
 - Membership lives in two places that change together, only in Cloud Functions: `arenas/{id}.memberIds` and `users/{uid}.arenaIds`. The rules check `arenaIds` on your own user doc.
 - Players: you can read your own record and the records of people who share an arena with you, nobody else's. The app asks for exactly those (`usePlayers`: `arenaIds array-contains-any` your arenas), since the rules turn down any wider query.
 - Firestore rules: only members of a call's arena can read the call, its sides, and its reactions. Only an arena's members can read or send in its chat. Queries must filter by `arenaId` (home uses `arenaId in [your arenas]`), or the rules turn them down.
@@ -132,7 +162,7 @@ Friends will try to cheat. Clients must never write glory, tokens, wins, calls, 
 
 In: Google sign-in, arenas and invite links, create a call, pick a side, resolve, Glory updates, leaderboard tab. The home screen shows open calls that still need your side.
 
-Not yet: activity feed, notifications, streaks, seasons, any monetization.
+Not yet: activity feed, seasons, real payments, ads (never).
 
 ## Open questions
 
@@ -148,7 +178,7 @@ Colors (CSS variables in `src/app/globals.css`, use the variables, not raw hex)
 - Garnet #73000A page background, deep garnet #5A0008 for panels and the nav, panel border #8A2A2F
 - Cream #F7F0E3 for cards, ink #2A0A0C for card text, muted #6B4E4A for quiet card text
 - Quiet text on the garnet background is #E6CFC9. Never the dark gray there, it disappears.
-- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the share toggle when on, the active tab's bar, the chat's send button, the border on a call card in chat, the outline on your own reactions, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
+- Gold #C9A227 ONLY for Glory, ranks, the logo, the one main button on a screen (`button.main` or `a.button`), the PLUS tag and the Plus store's title and border, the number on Make an over/under, the share toggle when on, the active tab's bar, the words on taunt cards, the chat's send button, the border on a call card in chat, the outline on your own reactions, and wins on garnet. Nothing else: not headings, labels, chips, links, banners, or tabs.
 - Wins and losses look different. On cream cards, wins are green #2E7D32 and losses garnet #73000A. On garnet, wins are gold and losses #E6CFC9. Keep the + and − signs and the words "Called it" / "Missed".
 - Disabled buttons are an outline, never a faded fill.
 - The "?" avatar for calls about a thing is a warm #8C6A2E circle.
@@ -161,7 +191,7 @@ Type
 - Section labels (`h2`, `.label`, form field labels) are Inter 800, 12px, letterspaced, all caps
 
 Pieces (in `src/app/ui/`, reuse these instead of rebuilding them)
-- `Avatar`: Google profile photo, falling back to initials on a colored circle (the color comes from the uid)
+- `Avatar`: the person's cartoon avatar, drawn as an inline SVG from `avatar` on their user (`AvatarArt` is just the drawing). Someone without one saved gets a stand-in made from their uid. Google photos are never shown
 - `AvatarStack`: overlapping faces with "+N"
 - `SplitRing`: YES vs NO as a ring (YES #5B8FC7, NO #F2A65A, a small gap between), the pot in the middle with "POT" under it, and a legend row per side: dot, YES/NO, "4 people · 80", and the multiplier. About 76px on cards, 150px on the call page. `CallRing` builds it from a call's picks, and `SelfTag` is the "On yourself" tag
 - `RankShield`: shield with a Roman numeral, dashed when on the line

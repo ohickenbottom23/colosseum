@@ -174,9 +174,15 @@ export function previewIfRight(positions: Position[], uid: string, side: Side, s
 
 // ---------- the subject taking a call down ----------
 
+// is this call about them: they're its subject, or one of its options on a multiple choice call.
+// they can take it down, and their own pick on it only ever moves tokens
+export function isAbout(prediction: Pick<Prediction, "subjectId" | "options">, uid: string): boolean {
+  return prediction.subjectId === uid || (prediction.options ?? []).some((o) => o.uid === uid);
+}
+
 // only the person a call is about can take it down, and only before it's settled
 export function canDelete(prediction: Prediction, uid: string): string | null {
-  if (!prediction.subjectId || prediction.subjectId !== uid) return "Only the person this call is about can take it down";
+  if (!isAbout(prediction, uid)) return "Only the person this call is about can take it down";
   if (prediction.status !== "open") return "This call is already over";
   return null;
 }

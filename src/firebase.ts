@@ -22,8 +22,11 @@ const g = globalThis as { emulatorsConnected?: boolean };
 if (process.env.NEXT_PUBLIC_USE_EMULATORS === "true" && !g.emulatorsConnected) {
   // "localhost", not 127.0.0.1, so the emulator counts as the same site as the app (localhost:3000).
   // browsers wall off storage between different sites, which breaks redirect sign-in
-  connectAuthEmulator(auth, "http://localhost:9099", { disableWarnings: true });
-  connectFirestoreEmulator(db, "127.0.0.1", 8080);
-  connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+  // the ports can be moved (NEXT_PUBLIC_EMULATOR_PORTS="9199,8180,5101" for auth, firestore,
+  // functions) when another project's emulators are already using the usual ones
+  const [authPort, firestorePort, functionsPort] = (process.env.NEXT_PUBLIC_EMULATOR_PORTS ?? "9099,8080,5001").split(",").map(Number);
+  connectAuthEmulator(auth, `http://localhost:${authPort}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", firestorePort);
+  connectFunctionsEmulator(functions, "127.0.0.1", functionsPort);
   g.emulatorsConnected = true;
 }

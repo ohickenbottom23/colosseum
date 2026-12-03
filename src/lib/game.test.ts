@@ -38,7 +38,7 @@ import { errorText, resultLine, shortTime, statusLine } from "../format";
 import { tierForGlory, rankName, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
 // little helpers so tests are shorter
-const pos = (uid: string, side: "yes" | "no", stake: number): Position => ({
+const pos = (uid: string, side: string, stake: number): Position => ({
   uid,
   predictionId: "p1",
   arenaId: "a1",
@@ -849,24 +849,26 @@ describe("disputing a settled call", () => {
   });
 });
 
+const OWEN_LOOK = { skin: "tan", hair: "short", hairColor: "#3B2618", eyes: "dot", mouth: "smile", shirt: "#F7F0E3", bg: "#5B8FC7", items: [] };
+
 describe("public previews of shared calls", () => {
   const open = makePrediction({ text: "Owen hits the gym 4 times this week", subjectId: "owen" });
   const positions = [pos("maya", "yes", 10), pos("jake", "no", 5)];
   const users = new Map([
-    ["owen", { displayName: "Owen Park", photoURL: "https://photo/owen" }],
-    ["maya", { displayName: "Maya Lee", photoURL: null }],
-    ["jake", { displayName: "Jake Kim", photoURL: null }],
+    ["owen", { displayName: "Owen Park", avatar: OWEN_LOOK }],
+    ["maya", { displayName: "Maya Lee" }],
+    ["jake", { displayName: "Jake Kim" }],
   ]);
 
   it("has the arena, the call, first names and faces, multipliers, and how many reactions", () => {
     expect(buildPreview(open, "Third Floor", positions, users, 3)).toEqual({
       arenaName: "Third Floor",
       text: "Owen hits the gym 4 times this week",
-      subject: { uid: "owen", name: "Owen", photoURL: "https://photo/owen" },
+      subject: { uid: "owen", name: "Owen", avatar: OWEN_LOOK },
       subjectLabel: null,
       closesAt: 5 * DAY, // halfway, since this call was made before close times were a choice
-      yes: { faces: [{ uid: "maya", name: "Maya", photoURL: null }], total: 10, multiplier: 1.5 },
-      no: { faces: [{ uid: "jake", name: "Jake", photoURL: null }], total: 5, multiplier: 3 },
+      yes: { faces: [{ uid: "maya", name: "Maya", avatar: null }], total: 10, multiplier: 1.5 },
+      no: { faces: [{ uid: "jake", name: "Jake", avatar: null }], total: 5, multiplier: 3 },
       reactions: 3,
     });
   });
@@ -948,10 +950,10 @@ describe("picking a side on a call about yourself", () => {
   });
 
   it("shows on the public preview so people can see which side they took", () => {
-    const users = new Map([["owen", { displayName: "Owen Park", photoURL: null }]]);
+    const users = new Map([["owen", { displayName: "Owen Park" }]]);
     const call = makePrediction({ text: "Owen goes to the gym", subjectId: "owen" });
     const preview = buildPreview(call, "Third Floor", [self], users, 0)!;
-    expect(preview.no.faces).toEqual([{ uid: "owen", name: "Owen", photoURL: null, onSelf: true }]);
+    expect(preview.no.faces).toEqual([{ uid: "owen", name: "Owen", avatar: null, onSelf: true }]);
   });
 });
 
@@ -1136,5 +1138,341 @@ describe("error messages", () => {
 
   it("uses the fallback for anything that isn't an error", () => {
     expect(errorText("nope", "Couldn't rename it")).toBe("Couldn't rename it");
+  });
+});
+
+// ---------- avatars ----------
+import { avatarFromUid, checkAvatar, gearForTier, peakRankAfter, randomAvatar, withoutPlusGear } from "./avatars";
+
+describe("avatars", () => {
+  const look = { skin: "tan", hair: "short", hairColor: "#3B2618", eyes: "dot", mouth: "smile", shirt: "#F7F0E3", bg: "#5B8FC7", items: [] as string[] };
+  const free = { plusOwned: false, peakRank: 1 };
+
+  it("a random new avatar is always a free one anybody can save", () => {
+    for (let i = 0; i < 50; i++) {
+      const a = randomAvatar();
+      expect(a.items).toEqual([]);
+      expect(checkAvatar(a, free)).toBeNull();
+    }
+  });
+
+  it("the stand-in for someone without one is the same every time", () => {
+    expect(avatarFromUid("maya")).toEqual(avatarFromUid("maya"));
+    expect(checkAvatar(avatarFromUid("maya"), free)).toBeNull();
+  });
+
+  it("free gear is fine for everyone", () => {
+    expect(checkAvatar({ ...look, items: ["headband"] }, free)).toBeNull();
+    expect(checkAvatar({ ...look, items: ["beanie"] }, free)).toBeNull();
+  });
+
+  it("Plus gear needs Plus", () => {
+    expect(checkAvatar({ ...look, items: ["shades"] }, free)).toBe("Shades needs Plus");
+    expect(checkAvatar({ ...look, items: ["shades", "chain", "cap_back"] }, { plusOwned: true, peakRank: 1 })).toBeNull();
+  });
+
+  it("rank gear needs your best rank to have reached it, and Plus doesn't buy it", () => {
+    expect(checkAvatar({ ...look, items: ["laurel"] }, { plusOwned: true, peakRank: 3 })).toBe("Laurel is earned by rank");
+    expect(checkAvatar({ ...look, items: ["laurel"] }, { plusOwned: false, peakRank: 4 })).toBeNull();
+    expect(checkAvatar({ ...look, items: ["ring"] }, { plusOwned: false, peakRank: 4 })).toBe("Gold ring is earned by rank");
+    expect(checkAvatar({ ...look, items: ["ring", "laurel"] }, { plusOwned: false, peakRank: 5 })).toBeNull();
+  });
+
+  it("turns down junk, repeats, and two hats", () => {
+    expect(checkAvatar(null, free)).not.toBeNull();
+    expect(checkAvatar({ ...look, skin: "green" }, free)).toBe("Pick a skin tone");
+    expect(checkAvatar({ ...look, bg: "#000000" }, free)).toBe("Pick a background");
+    expect(checkAvatar({ ...look, items: ["crown"] }, free)).toBe("That gear isn't allowed");
+    expect(checkAvatar({ ...look, items: ["beanie", "beanie"] }, free)).toBe("That gear isn't allowed");
+    expect(checkAvatar({ ...look, items: ["beanie", "headband"] }, free)).toBe("Only one thing on your head at a time");
+  });
+
+  it("your best rank only goes up", () => {
+    expect(peakRankAfter(undefined, 2)).toBe(2);
+    expect(peakRankAfter(4, 2)).toBe(4);
+    expect(peakRankAfter(4, 5)).toBe(5);
+  });
+
+  it("knows which gear each rank unlocks", () => {
+    expect(gearForTier(4)?.id).toBe("laurel");
+    expect(gearForTier(5)?.id).toBe("ring");
+    expect(gearForTier(3)).toBeNull();
+  });
+
+  it("turning Plus off takes off only the Plus gear", () => {
+    expect(withoutPlusGear({ ...look, items: ["shades", "laurel", "chain"] }).items).toEqual(["laurel"]);
+  });
+});
+
+// ---------- Colosseum Plus ----------
+import { freeCallComesBack, hasFreePlusCall, plusCallAccess, referrerFor } from "./plus";
+import { freeCallBackText, gearUnlockedText } from "./record";
+
+describe("Plus and the free Plus call", () => {
+  it("everyone starts with one free Plus call, including players from before it existed", () => {
+    expect(hasFreePlusCall({ freePlusCall: "unused" })).toBe(true);
+    expect(hasFreePlusCall({})).toBe(true);
+    expect(hasFreePlusCall({ freePlusCall: "call123" })).toBe(false);
+  });
+
+  it("Plus owners never use up the free call, free players use it once", () => {
+    expect(plusCallAccess({ plusOwned: true, freePlusCall: "unused" })).toBe("plus");
+    expect(plusCallAccess({ plusOwned: true, freePlusCall: "call123" })).toBe("plus");
+    expect(plusCallAccess({ plusOwned: false, freePlusCall: "unused" })).toBe("free");
+    expect(plusCallAccess({ plusOwned: false, freePlusCall: "call123" })).toBeNull();
+  });
+
+  it("the free call comes back when the call doesn't count, unless the creator didn't settle it", () => {
+    const used = { usedFreePlusCall: true };
+    expect(freeCallComesBack(used, "no_takers")).toBe(true);
+    expect(freeCallComesBack(used, "subject_killed")).toBe(true);
+    expect(freeCallComesBack(used, "member_left")).toBe(true);
+    expect(freeCallComesBack(used, "didnt_happen")).toBe(true);
+    expect(freeCallComesBack(used, "not_resolved")).toBe(false);
+    expect(freeCallComesBack({}, "no_takers")).toBe(false);
+  });
+
+  it("a referral only counts for a real person who isn't you", () => {
+    expect(referrerFor("new", "maya", true)).toBe("maya");
+    expect(referrerFor("new", "maya", false)).toBeNull();
+    expect(referrerFor("new", "new", true)).toBeNull();
+    expect(referrerFor("new", "users/maya", true)).toBeNull();
+    expect(referrerFor("new", 42, true)).toBeNull();
+  });
+
+  it("says what came back and what unlocked in the bell", () => {
+    expect(freeCallBackText("no_takers")).toBe("Your free Plus call is back. Nobody took the other side, so it didn't count.");
+    expect(gearUnlockedText(4, "Laurel")).toBe("You made Champion · The laurel is unlocked for your avatar");
+  });
+});
+
+// ---------- over/under calls ----------
+import { buildOptions, isHalfNumber, kindOf, settleLabel, sideHint, sideName, sidesOf, stepNumber, validateKind } from "./kinds";
+import { disputeSideFor, flippedSide, isValidVote } from "./disputes";
+import { isAbout } from "./resolve";
+
+describe("over/under calls", () => {
+  const ou = makePrediction({ kind: "overUnder", number: 4.5 });
+
+  it("older calls are yes/no", () => {
+    expect(kindOf(makePrediction())).toBe("yesNo");
+    expect(sideName(makePrediction(), "yes")).toBe("YES");
+  });
+
+  it("OVER is YES and UNDER is NO under the hood", () => {
+    expect(sidesOf(ou)).toEqual(["yes", "no"]);
+    expect(sideName(ou, "yes")).toBe("OVER");
+    expect(sideName(ou, "no")).toBe("UNDER");
+  });
+
+  it("says what each side means with the number", () => {
+    expect(sideHint(ou, "yes")).toBe("5 or more");
+    expect(sideHint(ou, "no")).toBe("4 or fewer");
+    expect(sideHint(makePrediction({ kind: "overUnder", number: 0.5 }), "no")).toBe("0 or fewer");
+    expect(sideHint(makePrediction(), "yes")).toBeNull();
+  });
+
+  it("settle buttons say it went over or under", () => {
+    expect(settleLabel(ou, "yes")).toBe("It went over");
+    expect(settleLabel(ou, "no")).toBe("It went under");
+    expect(settleLabel(makePrediction(), "yes")).toBe("It happened");
+    expect(settleLabel(makePrediction(), "no")).toBe("It didn't");
+  });
+
+  it("the number always ends in .5, and the buttons keep it there", () => {
+    expect(isHalfNumber(4.5)).toBe(true);
+    expect(isHalfNumber(4)).toBe(false);
+    expect(isHalfNumber(4.25)).toBe(false);
+    expect(isHalfNumber(-0.5)).toBe(false);
+    expect(isHalfNumber("4.5")).toBe(false);
+    expect(stepNumber(4.5, 1)).toBe(5.5);
+    expect(stepNumber(0.5, -1)).toBe(0.5);
+    expect(isHalfNumber(stepNumber(stepNumber(2.5, -1), -1))).toBe(true);
+  });
+
+  it("checks the kind and number when it's made", () => {
+    expect(validateKind("overUnder", 4.5, undefined, [])).toBeNull();
+    expect(validateKind("overUnder", 4, undefined, [])).toBe("The number has to end in .5");
+    expect(validateKind("yesNo", undefined, undefined, [])).toBeNull();
+    expect(validateKind("poker", undefined, undefined, [])).toBe("Pick what kind of call it is");
+  });
+
+  it("settles and pays out exactly like yes/no", () => {
+    const positions = [pos("maya", "yes", 10), pos("jake", "no", 30), pos("sam", "yes", 20)];
+    expect(settle(positions, "yes")).toEqual(settle(positions, "yes"));
+    const over = settle(positions, "yes");
+    expect(over.find((p) => p.uid === "jake")!.tokenChange).toBe(0);
+    expect(over.find((p) => p.uid === "maya")!.tokenChange).toBe(10 + 10);
+  });
+
+  it("a dispute on an over/under flips to the other side", () => {
+    const settled = { ...ou, status: "resolved" as const, outcome: "yes", resolvedAt: 1 };
+    expect(disputeSideFor(settled, "anything")).toBe("no");
+    expect(openingVotes(settled, "jake", "no")).toEqual({ maya: "yes", jake: "no" });
+  });
+});
+
+// ---------- multiple choice calls ----------
+
+describe("multiple choice calls", () => {
+  const options = [
+    { id: "a", uid: "sam", label: "Sam" },
+    { id: "b", uid: "ben", label: "Ben" },
+    { id: "c", uid: null, label: "Nobody" },
+  ];
+  const multi = makePrediction({ kind: "multi", options, subjectId: null, subjectLabel: null });
+  // maya (creator) a 10, jake a 30, riley b 15, ava c 10. pot 65
+  const picks = [pos("maya", "a", 10), pos("jake", "a", 30), pos("riley", "b", 15), pos("ava", "c", 10)];
+
+  it("the sides are its options, by name", () => {
+    expect(sidesOf(multi)).toEqual(["a", "b", "c"]);
+    expect(sideName(multi, "b")).toBe("Ben");
+    expect(settleLabel(multi, "c")).toBe("Nobody");
+  });
+
+  it("everyone on the winning option splits the losers' tokens by stake", () => {
+    const pay = settle(picks, "a");
+    // losers' pot is 25. maya put in 10 of the 40 on a, jake 30
+    expect(pay.find((p) => p.uid === "maya")!.tokenChange).toBe(10 + Math.floor((25 * 10) / 40));
+    expect(pay.find((p) => p.uid === "jake")!.tokenChange).toBe(30 + Math.floor((25 * 30) / 40));
+    expect(pay.find((p) => p.uid === "riley")!.tokenChange).toBe(0);
+    expect(pay.find((p) => p.uid === "ava")!.tokenChange).toBe(0);
+  });
+
+  it("each option returns the whole pot over what's on it, and an empty one has none", () => {
+    expect(formatMultiplier(sideMultiplier(picks, "a")!)).toBe("1.6x");
+    expect(formatMultiplier(sideMultiplier(picks, "b")!)).toBe("4.3x");
+    expect(formatMultiplier(sideMultiplier(picks, "c")!)).toBe("6.5x");
+    expect(sideMultiplier(picks, "d")).toBeNull();
+  });
+
+  it("the return matches what settling pays, give or take a token", () => {
+    const pay = settle(picks, "b").find((p) => p.uid === "riley")!;
+    expect(Math.abs(pay.tokenChange - 15 * sideMultiplier(picks, "b")!)).toBeLessThanOrEqual(1);
+  });
+
+  it("if nobody picked the winning option, the pot disappears", () => {
+    const pay = settle(picks, "d");
+    expect(pay.every((p) => p.tokenChange === 0 && !p.won)).toBe(true);
+  });
+
+  it("contrarian is the share of other players on a different option", () => {
+    expect(contrarianScore("riley", "b", picks)).toBe(1);
+    expect(contrarianScore("jake", "a", picks)).toBeCloseTo(2 / 3);
+    const pay = settle(picks, "b").find((p) => p.uid === "riley")!;
+    expect(pay.gloryChange).toBe(gloryForWin(15, 1));
+    expect(settle(picks, "b").find((p) => p.uid === "jake")!.gloryChange).toBe(-gloryForLoss(30));
+  });
+
+  it("is voided if nobody but the creator joins", () => {
+    expect(sweepDecision({ ...multi, deadline: 1 }, [pos("maya", "a", 10)], 2)).toBe("no_takers");
+  });
+
+  it("a person option counts as being about them", () => {
+    expect(isAbout(multi, "ben")).toBe(true);
+    expect(isAbout(multi, "jake")).toBe(false);
+  });
+
+  it("checks the options when it's made", () => {
+    const members = ["maya", "sam", "ben"];
+    expect(validateKind("multi", undefined, [{ uid: "sam" }, { text: "Nobody" }], members)).toBeNull();
+    expect(validateKind("multi", undefined, [{ uid: "sam" }], members)).toBe("Give it 2 to 4 options");
+    expect(validateKind("multi", undefined, [1, 2, 3, 4, 5].map((n) => ({ text: `o${n}` })), members)).toBe("Give it 2 to 4 options");
+    expect(validateKind("multi", undefined, [{ uid: "sam" }, { uid: "zed" }], members)).toBe("A person option has to be in this arena");
+    expect(validateKind("multi", undefined, [{ uid: "sam" }, { text: "x".repeat(31) }], members)).toBe("Keep options under 30 characters");
+    expect(validateKind("multi", undefined, [{ uid: "sam" }, { uid: "sam" }], members)).toBe("Each option has to be different");
+    expect(validateKind("multi", undefined, [{ text: "Nobody" }, { text: " nobody " }], members)).toBe("Each option has to be different");
+    expect(validateKind("multi", undefined, [{ uid: "sam" }, { text: "  " }], members)).toBe("Each option needs a person or some text");
+  });
+
+  it("saves each option with an id and a label", () => {
+    expect(buildOptions([{ uid: "sam", text: null }, { uid: null, text: " Nobody " }], () => "Sam")).toEqual([
+      { id: "a", uid: "sam", label: "Sam" },
+      { id: "b", uid: null, label: "Nobody" },
+    ]);
+  });
+
+  it("doesn't need a who or what, but still can't be about yourself", () => {
+    const base = { text: "Who leaves first?", subjectId: null, subjectLabel: null, deadline: DAY };
+    expect(validateNewCall(base, "maya", 0, "multi")).toBeNull();
+    expect(validateNewCall(base, "maya", 0)).toBe("Pick who or what it's about");
+  });
+
+  describe("disputes", () => {
+    const settled = { ...multi, status: "resolved" as const, outcome: "a", resolvedAt: 1 };
+
+    it("the disputer says which option really won, and it can't be the result or made up", () => {
+      expect(disputeSideFor(settled, "b")).toBe("b");
+      expect(disputeSideFor(settled, "a")).toBeNull();
+      expect(disputeSideFor(settled, "z")).toBeNull();
+      expect(disputeSideFor(settled, undefined)).toBeNull();
+      expect(openingVotes(settled, "riley", "b")).toEqual({ maya: "a", riley: "b" });
+    });
+
+    it("the vote is between those two, majority overturns and a tie keeps it", () => {
+      const disputed = { ...settled, status: "disputed" as const, disputeSide: "b" };
+      expect(isValidVote(disputed, "a")).toBe(true);
+      expect(isValidVote(disputed, "b")).toBe(true);
+      expect(isValidVote(disputed, "c")).toBe(false);
+      expect(flippedSide(disputed)).toBe("b");
+      expect(disputeResult({ ...disputed, votes: { maya: "a", riley: "b" } })).toBe("upheld");
+      expect(disputeResult({ ...disputed, votes: { maya: "a", riley: "b", jake: "b" } })).toBe("flipped");
+    });
+
+    it("redoing the result takes back option a's payout and applies option b's", () => {
+      const disputed = { ...settled, status: "disputed" as const, disputeSide: "b" };
+      const first = settle(picks, "a");
+      const jakeBefore = { tokens: 20, glory: 100, wins: 0, calls: 0, rankTier: 1, onTheLine: false };
+      const firstJake = first.find((p) => p.uid === "jake")!;
+      const after = playerAfter(jakeBefore, firstJake, true);
+      const redoPay = payoutsAfterFlip(picks, disputed).find((p) => p.uid === "jake")!;
+      expect(redoPay.won).toBe(false);
+      const redone = redoResult(after.player, { result: firstJake, rankResult: after.rankResult! }, redoPay);
+      // back to 20 tokens (his stake is gone), no win, one call played
+      expect(redone.player.tokens).toBe(20);
+      expect(redone.player.wins).toBe(0);
+      expect(redone.player.calls).toBe(1);
+      const riley = payoutsAfterFlip(picks, disputed).find((p) => p.uid === "riley")!;
+      expect(riley.won).toBe(true);
+      expect(riley.tokenChange).toBe(65);
+    });
+  });
+});
+
+// ---------- repeat calls ----------
+import { copyTimes, nextPostAt, noonOn, repeatDay, repeatStops, WEEK_MS } from "./repeats";
+
+describe("repeat calls", () => {
+  // Friday Dec 4 2026, 9:00am in Chicago (3:00pm UTC)
+  const friday9am = Date.UTC(2026, 11, 4, 15, 0);
+
+  it("noon is in the creator's own timezone", () => {
+    expect(noonOn(friday9am, "America/Chicago")).toBe(Date.UTC(2026, 11, 4, 18, 0));
+    expect(noonOn(friday9am, "America/New_York")).toBe(Date.UTC(2026, 11, 4, 17, 0));
+  });
+
+  it("the next copy posts at noon on the same day a week later", () => {
+    const closes = friday9am + 2 * 24 * 60 * 60 * 1000;
+    expect(nextPostAt(friday9am, closes, "America/Chicago")).toBe(Date.UTC(2026, 11, 11, 18, 0));
+    expect(repeatDay(friday9am, "America/Chicago")).toBe("Friday");
+  });
+
+  it("but never later than an hour before the copy's picks close", () => {
+    const closes = friday9am + 60 * 60 * 1000; // picks close at 10am
+    expect(nextPostAt(friday9am, closes, "America/Chicago")).toBe(friday9am + WEEK_MS);
+  });
+
+  it("each copy settles and closes a week after the last one", () => {
+    expect(copyTimes({ createdAt: 0, closesAt: 100, deadline: 200 })).toEqual({ closesAt: 100 + WEEK_MS, deadline: 200 + WEEK_MS });
+  });
+
+  it("stops if the creator loses Plus, leaves, or the person it's about leaves", () => {
+    const call = { status: "open" as const, text: "Gym 4 times", creatorId: "maya", subjectId: "owen", voidReason: null };
+    expect(repeatStops(call, true, ["maya", "owen"])).toBeNull();
+    expect(repeatStops(call, false, ["maya", "owen"])).toBe("no Plus");
+    expect(repeatStops(call, true, ["owen"])).toBe("creator left");
+    expect(repeatStops(call, true, ["maya"])).toBe("subject left");
+    expect(repeatStops({ ...call, text: "" }, true, ["maya", "owen"])).toBe("taken down");
+    expect(repeatStops({ ...call, subjectId: null, options: [{ id: "a", uid: "sam", label: "Sam" }] }, true, ["maya"])).toBe("an option left");
   });
 });

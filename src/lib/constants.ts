@@ -52,3 +52,13 @@ export const RANKS = [
 // chat
 export const MAX_MESSAGE = 500; // characters in one chat message
 export const CHAT_PAGE = 50; // messages loaded at a time
+
+// Colosseum Plus. a one time unlock, prototype only for now (no real payment anywhere)
+export const PLUS_PRICE = "$4.99";
+export const PLUS_FRIEND_PRICE = "$1.99"; // once you've brought enough friends
+export const FRIENDS_FOR_DEAL = 5;
+
+// multiple choice calls (Plus)
+export const MIN_OPTIONS = 2;
+export const MAX_OPTIONS = 4;
+export const MAX_OPTION_TEXT = 30;

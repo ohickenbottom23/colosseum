@@ -35,8 +35,9 @@ beforeAll(async () => {
     projectId: "demo-colosseum",
     firestore: {
       rules: readFileSync("firestore.rules", "utf8"),
-      host: "127.0.0.1",
-      port: 8080,
+      // emulators:exec sets FIRESTORE_EMULATOR_HOST, so this follows the emulator wherever it is
+      host: (process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080").split(":")[0],
+      port: Number((process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080").split(":")[1]),
     },
   });
 });
@@ -504,5 +505,46 @@ describe("everything else", () => {
   it("is locked until we build it", async () => {
     await assertFails(setDoc(doc(as("maya"), "groups/g1"), { name: "hi" }));
     await assertFails(getDoc(doc(as("maya"), "groups/g1")));
+  });
+});
+
+describe("Plus taunts and emotes in chat", () => {
+  const send = (uid: string, kind: string, text: string) =>
+    addDoc(collection(as(uid), "arenas/third/messages"), { kind, uid, text, createdAt: serverTimestamp() });
+
+  beforeEach(async () => {
+    // maya has Plus, jake doesn't
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), "users/maya"), { plusOwned: true });
+    });
+  });
+
+  it("Plus players can send taunts and emotes from the fixed lists", async () => {
+    await assertSucceeds(send("maya", "taunt", "bowdown"));
+    await assertSucceeds(send("maya", "emote", "goat"));
+  });
+
+  it("only from the lists", async () => {
+    await assertFails(send("maya", "taunt", "YOU STINK"));
+    await assertFails(send("maya", "emote", "💩"));
+    await assertFails(send("maya", "emote", "bowdown"));
+  });
+
+  it("free players can't send them", async () => {
+    await assertFails(send("jake", "taunt", "bowdown"));
+    await assertFails(send("jake", "emote", "crown"));
+    await assertSucceeds(send("jake", "text", "gg"));
+  });
+
+  it("nobody can give themselves Plus", async () => {
+    await assertFails(updateDoc(doc(as("jake"), "users/jake"), { plusOwned: true }));
+  });
+
+  it("you can delete your own taunt", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "arenas/third/messages/t1"), { kind: "taunt", uid: "maya", text: "gg", createdAt: new Date() });
+    });
+    await assertFails(deleteDoc(doc(as("jake"), "arenas/third/messages/t1")));
+    await assertSucceeds(deleteDoc(doc(as("maya"), "arenas/third/messages/t1")));
   });
 });

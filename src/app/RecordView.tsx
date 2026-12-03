@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { sideName } from "@/lib/kinds";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
-import { auth } from "@/firebase";
+import { auth, functions } from "@/firebase";
+import { httpsCallable } from "firebase/functions";
 import { useAuthUser, useCalls, useGloryHistory, useMyArenas, usePicks, usePlayer, usePlayers, useProfile } from "@/hooks";
 import { formatGlory, statusLine, tokenProfit } from "@/format";
 import { formatMultiplier, progressToNext, rankName } from "@/lib/ranks";
@@ -102,16 +104,21 @@ export default function RecordView({ uid }: { uid: string | null }) {
         )}
         <h1>Record</h1>
         {isMe && (
-          <button type="button" className="icon-button" onClick={() => setSettingsOpen(true)} aria-label="Account settings">
-            <GearIcon />
-          </button>
+          <span className="record-actions">
+            <Link href="/avatar" className="pill-link">
+              Edit avatar
+            </Link>
+            <button type="button" className="icon-button" onClick={() => setSettingsOpen(true)} aria-label="Account settings">
+              <GearIcon />
+            </button>
+          </span>
         )}
       </div>
 
       {/* who it is, their rank, and how far to the next one */}
       <div className="panel record-you">
         <div className="record-face">
-          <Avatar face={{ uid: target, name: nameOf(target), photoURL: profile?.photoURL ?? null }} size={64} />
+          <Avatar face={{ uid: target, name: nameOf(target), avatar: profile?.avatar ?? null }} size={64} />
           <span className="record-shield">
             <RankShield tier={tier} size={28} onTheLine={stats?.onTheLine} />
           </span>
@@ -209,6 +216,24 @@ export default function RecordView({ uid }: { uid: string | null }) {
             <strong>{player?.displayName}</strong>
           </p>
           <p className="muted">Signed in with Google</p>
+          <Link href="/avatar" className="sheet-link">
+            Edit avatar
+          </Link>
+          {player?.plusOwned ? (
+            <>
+              <p>
+                <span className="plus-tag">PLUS</span> You have Colosseum Plus
+              </p>
+              {/* the store is a prototype, so Plus can be switched off again to test the free side */}
+              <button type="button" className="link-button on-cream" onClick={() => httpsCallable(functions, "buyPlus")({ on: false })}>
+                Turn Plus off (testing)
+              </button>
+            </>
+          ) : (
+            <Link href="/plus" className="sheet-link">
+              Colosseum Plus
+            </Link>
+          )}
           <button type="button" className="secondary" onClick={() => signOut(auth).then(() => router.replace("/"))}>
             Sign out
           </button>
@@ -225,7 +250,7 @@ function RecordRow({ row, now, creatorName }: { row: Row; now: number; creatorNa
   const { pick, call } = row;
   const result = pick.result;
   const counted = !!pick.rankResult && call.status !== "void";
-  const side = pick.side.toUpperCase();
+  const side = sideName(call, pick.side);
 
   // "NO · 20 tokens · 1.8x"
   const multiplier = result?.multiplier ?? (result?.won && pick.stake > 0 ? result.tokenChange / pick.stake : null);

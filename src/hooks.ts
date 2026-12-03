@@ -12,6 +12,8 @@ import { Announcement, Arena, BellNotification, ChatMessage, GlorySnapshot, Posi
 // on the emulators this happens after a restart, since that wipes every account
 const DEAD_SESSION = ["auth/invalid-refresh-token", "auth/user-token-expired", "auth/user-not-found", "auth/user-disabled"];
 
+const REFERRER_KEY = "colosseum.referrer";
+
 // who's signed in. also makes sure their player record exists, and picks up today's tokens
 export function useAuthUser() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
@@ -21,6 +23,11 @@ export function useAuthUser() {
   const [ready, setReady] = useState(false); // their player record is set up, so arena stuff can start
 
   useEffect(() => {
+    // an invite link carries who shared it (?r=uid). keep it through sign in (which can leave the
+    // page) so a brand new account counts as their friend. the server only counts new accounts
+    const from = new URLSearchParams(window.location.search).get("r");
+    if (from) localStorage.setItem(REFERRER_KEY, from);
+
     return onAuthStateChanged(auth, (u) => {
       setAuthUser(u);
       setLoading(false);
@@ -32,8 +39,12 @@ export function useAuthUser() {
           .then(() => {
             // the phone's timezone decides when their day starts. the server double checks it
             const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-            return httpsCallable<{ timeZone: string }, { granted: number }>(functions, "ensureUser")({ timeZone })
-              .then((res) => setGranted(res.data.granted))
+            const referrer = localStorage.getItem(REFERRER_KEY) ?? undefined;
+            return httpsCallable<{ timeZone: string; referrer?: string }, { granted: number }>(functions, "ensureUser")({ timeZone, referrer })
+              .then((res) => {
+                setGranted(res.data.granted);
+                localStorage.removeItem(REFERRER_KEY);
+              })
               .catch(() => setSetupError("Couldn't set up your account. Try again."))
               .finally(() => setReady(true));
           })
