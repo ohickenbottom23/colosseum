@@ -362,7 +362,7 @@ function NewCallForm() {
               <PlusIcon size={18} />
             </button>
           </div>
-          {makingArena && <NewArenaForm onMade={pickArena} />}
+          {makingArena && <NewArenaForm onMade={pickArena} nested />}
         </div>
 
         {kind === "multi" && (
