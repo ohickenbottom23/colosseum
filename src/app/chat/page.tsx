@@ -10,6 +10,7 @@ import { defaultArena } from "@/lib/arenas";
 import { dayLabel, memberLine, validateMessage } from "@/lib/chat";
 import { MAX_MESSAGE } from "@/lib/constants";
 import { ChatMessage } from "@/lib/types";
+import { Gif } from "@/lib/gifs";
 import TabBar from "../TabBar";
 import NewArenaForm from "../NewArenaForm";
 import Avatar, { faceOf } from "../ui/Avatar";
@@ -17,6 +18,10 @@ import AvatarStack from "../ui/AvatarStack";
 import Reactions from "../ui/Reactions";
 import PersonLink from "../ui/PersonLink";
 import { CallPostedCard, DisputeCard, SettledCard } from "../ChatCards";
+import GifPicker, { GifImage } from "../GifPicker";
+
+// a message a person sent (text or a GIF), not one of the app's cards
+const fromPerson = (m: ChatMessage) => m.kind === "text" || m.kind === "gif";
 
 // the Chat tab: one live group chat per arena. reading ?arena= needs a Suspense wrapper,
 // or Next can't build this page ahead of time
@@ -46,6 +51,7 @@ function Chat() {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [menuFor, setMenuFor] = useState<string | null>(null); // the message whose reaction bar is open
+  const [gifsOpen, setGifsOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true); // keep following new messages unless you've scrolled up
   const userScrolled = useRef(false); // only your own scrolling (not cards filling in) can unstick it
@@ -124,6 +130,24 @@ function Chat() {
     }
   }
 
+  async function sendGif(gif: Gif) {
+    if (!uid || !arena) return;
+    setError("");
+    stickToBottom.current = true;
+    const { id, url, still, width, height, title } = gif; // only these, the rules turn down anything extra
+    try {
+      await addDoc(collection(db, "arenas", arena.id, "messages"), {
+        kind: "gif",
+        uid,
+        gif: { id, url, still, width, height, title },
+        createdAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error("Sending a GIF failed", err);
+      setError(errorText(err, "Couldn't send that GIF"));
+    }
+  }
+
   async function remove(m: ChatMessage) {
     if (!arena) return;
     setMenuFor(null);
@@ -187,7 +211,7 @@ function Chat() {
               const before = messages[i - 1];
               const newDay = !before || dayLabel(before.createdAt, now) !== dayLabel(m.createdAt, now);
               // a run of messages from the same person shows their name and face once
-              const startsRun = newDay || !before || before.uid !== m.uid || before.kind !== "text" || m.kind !== "text";
+              const startsRun = newDay || !before || before.uid !== m.uid || !fromPerson(before) || !fromPerson(m);
               return (
                 <div key={m.id}>
                   {newDay && <p className="chat-day">{dayLabel(m.createdAt, now)}</p>}
@@ -209,10 +233,10 @@ function Chat() {
             </div>
           </div>
 
-          {/* white input bar: a rounded box and the gold send button (a photo button comes later) */}
+          {/* white input bar: the GIF button, a rounded box, and the gold send button */}
           <form className="chat-input" onSubmit={send}>
-            <button type="button" className="chat-photo" hidden aria-label="Add a photo">
-              +
+            <button type="button" className="chat-gif-button" onClick={() => setGifsOpen(true)} aria-label="Send a GIF">
+              GIF
             </button>
             <input
               value={text}
@@ -226,6 +250,7 @@ function Chat() {
             </button>
           </form>
           {error && <p className="error chat-error">{error}</p>}
+          <GifPicker open={gifsOpen} onClose={() => setGifsOpen(false)} onPick={sendGif} />
         </>
       )}
 
@@ -261,7 +286,7 @@ function ChatRow({
 }) {
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mine = message.uid === myUid;
-  const isText = message.kind === "text";
+  const isPerson = fromPerson(message);
 
   // a long press (about half a second) or a right click opens the reaction bar
   const pressEvents = {
@@ -285,9 +310,9 @@ function ChatRow({
       myUid={myUid}
       pickerOpen={menuOpen}
       setPickerOpen={setMenuOpen}
-      addWhenEmpty={!isText}
+      addWhenEmpty={!isPerson}
       extra={
-        mine && isText ? (
+        mine && isPerson ? (
           <button type="button" className="picker-delete" onClick={onDelete}>
             Delete message
           </button>
@@ -296,7 +321,7 @@ function ChatRow({
     />
   );
 
-  if (!isText) {
+  if (!isPerson) {
     return (
       <div className="chat-row card-row" {...pressEvents}>
         {message.kind === "call" && <CallPostedCard message={message} myUid={myUid} nameOf={nameOf} />}
@@ -316,9 +341,15 @@ function ChatRow({
             <PersonLink uid={message.uid}>{nameOf(message.uid).split(" ")[0]}</PersonLink>
           </p>
         )}
-        <div className="chat-bubble" {...pressEvents}>
-          {message.text}
-        </div>
+        {message.kind === "gif" && message.gif ? (
+          <div className="chat-gif" {...pressEvents}>
+            <GifImage gif={message.gif} />
+          </div>
+        ) : (
+          <div className="chat-bubble" {...pressEvents}>
+            {message.text}
+          </div>
+        )}
         {reactions}
       </div>
     </div>

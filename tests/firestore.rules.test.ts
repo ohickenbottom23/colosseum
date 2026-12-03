@@ -342,12 +342,22 @@ describe("reactions on calls", () => {
 
 describe("arena chat", () => {
   const message = (uid: string, text: string) => ({ kind: "text", uid, text, createdAt: serverTimestamp() });
+  const gif = {
+    id: "abc123",
+    url: "https://media2.giphy.com/media/abc123/200w.webp",
+    still: "https://media2.giphy.com/media/abc123/200w_s.gif",
+    width: 200,
+    height: 150,
+    title: "cat falls off couch",
+  };
+  const gifMessage = (uid: string, g: object = gif) => ({ kind: "gif", uid, gif: g, createdAt: serverTimestamp() });
 
   beforeEach(async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
       await setDoc(doc(db, "arenas/third/messages/m1"), { kind: "text", uid: "jake", text: "who's in", createdAt: new Date() });
       await setDoc(doc(db, "arenas/third/messages/card1"), { kind: "call", uid: "maya", callId: "p1", createdAt: new Date() });
+      await setDoc(doc(db, "arenas/third/messages/g1"), { kind: "gif", uid: "jake", gif, createdAt: new Date() });
     });
   });
 
@@ -368,6 +378,31 @@ describe("arena chat", () => {
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), message("maya", "x".repeat(501))));
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), message("maya", "")));
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), { kind: "text", uid: "maya", text: "hi", createdAt: new Date(2000, 0, 1) }));
+  });
+
+  it("members can send a GIF from GIPHY, as themselves", async () => {
+    await assertSucceeds(addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("maya")));
+    await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("jake")));
+    await assertFails(addDoc(collection(as("sam"), "arenas/third/messages"), gifMessage("sam")));
+  });
+
+  it("a GIF has to be a GIPHY link, with nothing extra", async () => {
+    const send = (g: object) => addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("maya", g));
+    await assertFails(send({ ...gif, url: "https://evil.com/x.gif" }));
+    await assertFails(send({ ...gif, url: "https://media.giphy.com.evil.com/x.gif" }));
+    await assertFails(send({ ...gif, still: "http://media.giphy.com/media/x/s.gif" }));
+    await assertFails(send({ ...gif, width: 0 }));
+    await assertFails(send({ ...gif, height: "150" }));
+    await assertFails(send({ ...gif, tokens: 999 }));
+    const { title, ...noTitle } = gif;
+    await assertFails(send(noTitle));
+    await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), { ...gifMessage("maya"), text: "hi" }));
+    await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), { kind: "gif", uid: "maya", gif, createdAt: new Date(2000, 0, 1) }));
+  });
+
+  it("you can delete your own GIF, not someone else's", async () => {
+    await assertFails(deleteDoc(doc(as("maya"), "arenas/third/messages/g1")));
+    await assertSucceeds(deleteDoc(doc(as("jake"), "arenas/third/messages/g1")));
   });
 
   it("nobody can post the app's cards themselves", async () => {

@@ -4,7 +4,8 @@ import { randomBytes } from "crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
-import { START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
+import { defineSecret } from "firebase-functions/params";
+import { GIF_RATING, GIF_RESULTS, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
 import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
 import { tierForGlory } from "../../src/lib/ranks";
 import { applyGlory } from "../../src/lib/glory";
@@ -25,6 +26,7 @@ import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall 
 import { buildPreview } from "../../src/lib/previews";
 import { canDispute, canVote, disputeResult, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
 import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
+import { Gif, GiphyItem, gifFromGiphy, validateGifSearch } from "../../src/lib/gifs";
 
 initializeApp();
 const db = getFirestore();
@@ -846,6 +848,50 @@ export const removeMember = onCall(callable, async (request) => {
   if (typeof target !== "string" || !target || target.includes("/")) throw new HttpsError("invalid-argument", "Pick someone");
   const voided = await takeOutOfArena(arenaId, target, request.auth.uid, true);
   return { voided };
+});
+
+// ---------- GIFs in chat ----------
+
+// GIPHY's key lives in Secret Manager (firebase functions:secrets:set GIPHY_API_KEY),
+// or in functions/.secret.local for the emulators. it never goes to the app
+const giphyKey = defineSecret("GIPHY_API_KEY");
+
+// GIPHY's free key only allows about 100 searches an hour, so the same search (and
+// trending) is kept for 10 minutes. each server copy keeps its own, which is fine
+const GIF_CACHE_MS = 10 * 60 * 1000;
+const gifCache = new Map<string, { at: number; gifs: Gif[] }>();
+
+// search GIPHY for the GIF picker. an empty search shows what's trending.
+// only for people in an arena, since that's the only place GIFs go
+export const searchGifs = onCall({ ...callable, secrets: [giphyKey] }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const search = typeof request.data?.search === "string" ? request.data.search.trim().toLowerCase() : "";
+  const problem = validateGifSearch(search);
+  if (problem) throw new HttpsError("invalid-argument", problem);
+
+  const user = await db.doc(`users/${request.auth.uid}`).get();
+  if (((user.data()?.arenaIds as string[] | undefined) ?? []).length === 0) {
+    throw new HttpsError("failed-precondition", "Join an arena first");
+  }
+
+  const cached = gifCache.get(search);
+  if (cached && Date.now() - cached.at < GIF_CACHE_MS) return { gifs: cached.gifs };
+
+  const key = giphyKey.value();
+  if (!key) throw new HttpsError("failed-precondition", "GIFs aren't set up yet");
+  const params = new URLSearchParams({ api_key: key, limit: String(GIF_RESULTS), rating: GIF_RATING, bundle: "messaging_non_clips" });
+  if (search) params.set("q", search);
+  const res = await fetch(`https://api.giphy.com/v1/gifs/${search ? "search" : "trending"}?${params}`);
+  if (!res.ok) {
+    console.error("GIPHY said", res.status, await res.text().catch(() => ""));
+    throw new HttpsError("unavailable", "Couldn't load GIFs right now");
+  }
+  const body = (await res.json()) as { data?: GiphyItem[] };
+  const gifs = (body.data ?? []).map(gifFromGiphy).filter((g): g is Gif => g !== null);
+
+  gifCache.set(search, { at: Date.now(), gifs });
+  if (gifCache.size > 500) gifCache.clear(); // don't let it grow forever
+  return { gifs };
 });
 
 // ---------- voiding calls nobody settled ----------

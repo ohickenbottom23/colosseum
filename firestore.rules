@@ -22,6 +22,35 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
     }
 
+    // a chat message with some text, up to 500 characters
+    function isTextMessage(m) {
+      return m.keys().hasOnly(["kind", "uid", "text", "createdAt"])
+        && m.kind == "text"
+        && m.text is string
+        && m.text.size() > 0
+        && m.text.size() <= 500;
+    }
+
+    // a link to one of GIPHY's own images, so nobody can post a random picture
+    function isGiphyUrl(url) {
+      return url is string && url.size() <= 500 && url.matches("https://(media[0-9]?|i)[.]giphy[.]com/[^ ]+");
+    }
+
+    // a GIF in the chat (the shape is Gif in src/lib/gifs.ts)
+    function isGifMessage(m) {
+      return m.keys().hasOnly(["kind", "uid", "gif", "createdAt"])
+        && m.kind == "gif"
+        && m.gif is map
+        && m.gif.keys().hasOnly(["id", "url", "still", "width", "height", "title"])
+        && m.gif.keys().hasAll(["id", "url", "still", "width", "height", "title"])
+        && m.gif.id is string && m.gif.id.size() > 0 && m.gif.id.size() <= 100
+        && isGiphyUrl(m.gif.url)
+        && isGiphyUrl(m.gif.still)
+        && m.gif.width is int && m.gif.width > 0 && m.gif.width <= 1000
+        && m.gif.height is int && m.gif.height > 0 && m.gif.height <= 1000
+        && m.gif.title is string && m.gif.title.size() <= 200;
+    }
+
     // your own arenas, from your own player record
     function myArenaIds() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.arenaIds;
@@ -83,16 +112,13 @@ service cloud.firestore {
       // only written by Cloud Functions, and nobody can edit anything
       match /messages/{messageId} {
         allow read: if inArena(arenaId);
+        // people send text, or a GIF from GIPHY (only GIPHY's image links)
         allow create: if inArena(arenaId)
-          && request.resource.data.keys().hasOnly(["kind", "uid", "text", "createdAt"])
-          && request.resource.data.kind == "text"
           && request.resource.data.uid == request.auth.uid
-          && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
-          && request.resource.data.text.size() <= 500
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdAt == request.time
+          && (isTextMessage(request.resource.data) || isGifMessage(request.resource.data));
         allow update: if false;
-        allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind == "text";
+        allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind in ["text", "gif"];
 
         // reactions on a message: members only, and only your own
         match /reactions/{reactionId} {

@@ -3281,6 +3281,72 @@ button.chat-send:disabled {
   color: var(--muted);
 }
 
+/* the GIF button at the start of the input bar: an outline, not gold */
+button.chat-gif-button {
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: transparent;
+  border: 1.5px solid rgba(107, 78, 74, 0.35);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+/* a GIF in the chat: no bubble, just the picture with rounded corners */
+.chat-gif {
+  width: 200px;
+  max-width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #f2ece4; /* shows while it loads */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none; /* the long press is ours, not the phone's save image menu */
+}
+
+.chat-gif img,
+.gif-choice img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* the GIF picker sheet */
+.gif-search {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.gif-grid {
+  columns: 2;
+  column-gap: 8px;
+}
+
+button.gif-choice {
+  display: block;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--garnet);
+  break-inside: avoid;
+}
+
+.gif-grid[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.gif-credit {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--cream-muted);
+}
+
 .chat-error {
   margin: 0;
   padding: 0 12px 6px;

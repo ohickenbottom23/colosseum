@@ -1,3 +1,4 @@
+import type { Gif } from "./gifs";
 import { ReactionType } from "./reactions";
 // Firestore layout
 // users/{uid}
@@ -113,7 +114,7 @@ export interface Reaction {
   type: ReactionType;
 }
 
-// arenas/{arenaId}/messages/{id}: the arena's chat. people send "text" messages. the cards
+// arenas/{arenaId}/messages/{id}: the arena's chat. people send "text" and "gif" messages. the cards
 // ("call" posted, "settled", "dispute" voting) are only ever written by Cloud Functions
 export interface SettledLine {
   uid: string;
@@ -124,9 +125,10 @@ export interface SettledLine {
 
 export interface ChatMessage {
   id: string;
-  kind: "text" | "call" | "settled" | "dispute";
+  kind: "text" | "gif" | "call" | "settled" | "dispute";
   uid: string; // who sent it, or who the card is about (who posted, settled, or disputed the call)
   text?: string;
+  gif?: Gif; // gif messages, from GIPHY
   callId?: string;
   outcome?: Side; // settled cards
   byVote?: boolean; // a settled card from a dispute vote that changed the result

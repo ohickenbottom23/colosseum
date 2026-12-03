@@ -52,3 +52,8 @@ export const RANKS = [
 // chat
 export const MAX_MESSAGE = 500; // characters in one chat message
 export const CHAT_PAGE = 50; // messages loaded at a time
+
+// GIFs in chat (from GIPHY)
+export const GIF_RATING = "r"; // the most GIPHY search will show: nothing explicit
+export const GIF_RESULTS = 24; // GIFs shown per search
+export const MAX_GIF_SEARCH = 50; // characters in a GIF search
