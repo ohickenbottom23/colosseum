@@ -112,7 +112,7 @@ export interface RankResult {
   after: number; // tier after
   onTheLine: boolean; // after
   onTheLineBefore?: boolean; // so a dispute can put it back (missing on older results)
-  gloryBefore: number; // so the result screen shows the real change (the floor can make it smaller)
+  gloryBefore: number; // so the result screen shows the real change
   gloryAfter: number;
 }
 

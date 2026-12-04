@@ -32,7 +32,7 @@ export default function ResultSummary({
   const wrong = positions.filter((p) => p.side !== call.outcome);
   const won = mine?.result?.won;
 
-  // what it did to you, from what the server saved (the glory floor can make it less than the payout)
+  // what it did to you, from what the server saved
   const rank = mine?.rankResult;
   const gloryChange = rank ? Math.round((rank.gloryAfter - rank.gloryBefore) * 10) / 10 : null;
   // tokens as profit: what came back minus what you put in

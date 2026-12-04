@@ -5,7 +5,6 @@ import {
   CROWD_MIN,
   DAILY_TOKENS,
   MAX_STAKE_FACTOR,
-  GLORY_FLOOR,
   SMOOTH_WINS,
   SMOOTH_CALLS,
 } from "./constants";
@@ -38,8 +37,9 @@ export function gloryForLoss(stake: number): number {
   return round1(LOSS_BASE * stakeFactor(stake));
 }
 
+// no floor: Glory can go below 0 (the secret Peasant rank)
 export function applyGlory(current: number, change: number): number {
-  return Math.max(GLORY_FLOOR, round1(current + change));
+  return round1(current + change);
 }
 
 export function leaderboardScore(user: Pick<User, "glory" | "wins" | "calls">): number {

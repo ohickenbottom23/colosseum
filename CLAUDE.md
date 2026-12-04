@@ -78,7 +78,7 @@ Tokens
 - Winners get their stake back plus a share of the losers' pot, split by how much they staked. If nobody won, the pot disappears.
 
 Glory
-- Start at 100. It can't go below 100.
+- Start at 100. There's no floor: Glory can go below 0 (the secret Peasant rank).
 - Win: 50 x (0.2 + contrarian) x stakeFactor
 - Loss: 25 x stakeFactor (losing costs less than winning pays)
 - contrarian = share of other players who picked the opposite side (0 to 1)
@@ -107,7 +107,8 @@ Ranks (logic in `src/lib/ranks.ts`, tiers in `RANKS` in `src/lib/constants.ts`)
 - Crossing a higher rank's floor ranks you up right away (it can skip ranks)
 - A settled loss that leaves you under your rank's floor puts you "on the line". You keep the rank.
 - Your next settled loss while on the line drops you to the rank your Glory is in (can be more than one rank down)
-- A win clears the line, even if you're still under the floor. Recruits can't be on the line (Glory can't go under 100).
+- A win clears the line, even if you're still under the floor. Recruits can be on the line too, since Glory can go under 100.
+- Peasant (tier 0, `PEASANT` in `src/lib/constants.ts`) is a secret rank for Glory below 0. It's never listed anywhere, you only see it when you're in it (a plain outlined shield with a "P"). You drop into it like any other rank (on the line first, then the next loss), it can't be on the line, and you're back to Recruit at 0 Glory.
 - Voided calls never move rank
 - `rankTier` and `onTheLine` live on the user and only the settle Cloud Function changes them. Each settled position gets a `rankResult` (before, after, onTheLine, gloryAfter) for the result screen.
 

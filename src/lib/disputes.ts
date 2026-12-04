@@ -81,7 +81,7 @@ export function redoResult(
   old: { result: Payout; rankResult: RankResult },
   newPayout: Payout
 ): { player: Player; rankResult: RankResult } {
-  // glory goes back by what really moved (the floor can make that less than the payout said)
+  // glory goes back by what really moved
   const gloryMoved = old.rankResult.gloryAfter - old.rankResult.gloryBefore;
   // rank goes back too, unless something else has moved it since
   const rankUntouched = user.rankTier === old.rankResult.after && user.onTheLine === old.rankResult.onTheLine;

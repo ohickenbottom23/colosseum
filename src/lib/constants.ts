@@ -1,7 +1,6 @@
 // all the numbers we'll want to tune after people play it
 
-export const START_GLORY = 100;
-export const GLORY_FLOOR = 100;
+export const START_GLORY = 100; // there's no floor, Glory can go below 0 (that's Peasant)
 
 export const WIN_BASE = 50; // glory for a full stake win when you were alone against everyone (x1.2 with CROWD_MIN)
 export const LOSS_BASE = 25; // glory lost on a full stake loss, half of a win
@@ -48,6 +47,9 @@ export const RANKS = [
   { tier: 4, name: "Champion", floor: 400 },
   { tier: 5, name: "Legend", floor: 600 },
 ];
+// the secret rank under Recruit, for Glory below 0. it's never listed anywhere, you only see it
+// when you're in it. you drop into it like any other rank (on the line first)
+export const PEASANT = { tier: 0, name: "Peasant", floor: -Infinity };
 
 // chat
 export const MAX_MESSAGE = 500; // characters in one chat message

@@ -1,5 +1,5 @@
 import { Payout } from "./types";
-import { RANKS } from "./constants";
+import { rankName } from "./ranks";
 
 // ---------- stats on someone's record ----------
 // picks on a call about yourself never count here, and calls that didn't count are skipped
@@ -40,7 +40,6 @@ export function statsAfterFlip(
 
 const glory = (n: number) => `${n >= 0 ? "+" : "−"}${Math.round(Math.abs(n) * 10) / 10} Glory`;
 const tokens = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)} ${Math.abs(n) === 1 ? "token" : "tokens"}`;
-const rankName = (tier: number) => RANKS[Math.min(Math.max(tier, 1), RANKS.length) - 1].name;
 
 export function tokensText(granted: number): string {
   return `+${granted} tokens for today`;

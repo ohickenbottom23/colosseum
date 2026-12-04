@@ -672,7 +672,7 @@ function settledLines(positions: Position[], payouts: Payout[], users: Map<strin
   return payouts.map((payout) => {
     const user = users.get(payout.uid);
     const position = positions.find((p) => p.uid === payout.uid);
-    // what really moved (the Glory floor can make a loss smaller than the payout says)
+    // what really moved (rounded to one decimal, like everywhere else)
     const moved = user && !payout.onSelf ? applyGlory(user.glory, payout.gloryChange) - user.glory : 0;
     return { uid: payout.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!position?.onSelf };
   });

@@ -37,7 +37,7 @@ import { playerAfter } from "./resolve";
 import { buildPreview } from "./previews";
 import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText, tokensText } from "./record";
 import { errorText, resultLine, shortTime, statusLine } from "../format";
-import { tierForGlory, rankName, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
+import { tierForGlory, rankName, rankNumeral, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
 // little helpers so tests are shorter
 const pos = (uid: string, side: string, stake: number): Position => ({
@@ -125,9 +125,11 @@ describe("glory", () => {
     expect(gloryForLoss(1)).toBeGreaterThan(0);
   });
 
-  it("glory never drops below the floor", () => {
-    expect(applyGlory(102, -5)).toBe(100);
-    expect(applyGlory(100, -5)).toBe(100);
+  it("glory has no floor, it can go under 100 and under 0", () => {
+    expect(applyGlory(102, -5)).toBe(97);
+    expect(applyGlory(100, -5)).toBe(95);
+    expect(applyGlory(3, -8.4)).toBe(-5.4);
+    expect(applyGlory(-20, -10)).toBe(-30);
     expect(applyGlory(100, 12)).toBe(112);
   });
 
@@ -359,9 +361,10 @@ describe("settling a call", () => {
     expect(after).toEqual({ tokens: 50, glory: 112, wins: 3, calls: 6 });
   });
 
-  it("a loss counts as a played call and glory stops at the floor", () => {
+  it("a loss counts as a played call and takes the whole loss off, even under 100", () => {
     const after = applyPayout({ tokens: 10, glory: 102, wins: 2, calls: 5 }, { uid: "a", tokenChange: 0, gloryChange: -5, won: false });
-    expect(after).toEqual({ tokens: 10, glory: 100, wins: 2, calls: 6 });
+    expect(after).toEqual({ tokens: 10, glory: 97, wins: 2, calls: 6 });
+    expect(applyPayout({ tokens: 0, glory: 2, wins: 0, calls: 1 }, { uid: "a", tokenChange: 0, gloryChange: -10, won: false }).glory).toBe(-8);
   });
 
   it("a refund gives tokens back but doesn't count as a played call", () => {
@@ -564,6 +567,18 @@ describe("ranks", () => {
     expect(rankName(2)).toBe("Gladiator");
   });
 
+  it("Peasant is the secret rank under 0", () => {
+    expect(tierForGlory(-0.1)).toBe(0);
+    expect(tierForGlory(-500)).toBe(0);
+    expect(tierForGlory(0)).toBe(1);
+    expect(tierForGlory(99)).toBe(1);
+    expect(rankName(0)).toBe("Peasant");
+    expect(rankNumeral(0)).toBe("P");
+    expect(rankNumeral(3)).toBe("III");
+    expect(progressToNext(-25, 0)).toEqual({ nextName: "Recruit", toGo: 25, progress: 0.75 });
+    expect(progressToNext(-300, 0).progress).toBe(0);
+  });
+
   it("knows how far you are from the next rank", () => {
     expect(progressToNext(148, 1)).toEqual({ nextName: "Gladiator", toGo: 2, progress: 0.96 });
     expect(progressToNext(173, 2).nextName).toBe("Centurion");
@@ -610,8 +625,28 @@ describe("rank changes after a settled call", () => {
     expect(nextRankState(cleared, 144, false).change).toBe("line");
   });
 
-  it("recruits can never be on the line, since glory can't go under 100", () => {
+  it("recruits can be on the line now, since glory can go under 100", () => {
     expect(nextRankState(recruit, 100, false)).toEqual({ rankTier: 1, onTheLine: false, change: null });
+    expect(nextRankState(recruit, 92, false)).toEqual({ rankTier: 1, onTheLine: true, change: "line" });
+    // still over 0, so the next loss keeps them a Recruit on the line
+    expect(nextRankState({ rankTier: 1, onTheLine: true }, 40, false)).toEqual({ rankTier: 1, onTheLine: true, change: null });
+  });
+
+  it("under 0 you drop to Peasant like any other rank: on the line first, then the next loss", () => {
+    // a Recruit who isn't on the line goes on the line, even under 0
+    expect(nextRankState(recruit, -6, false)).toEqual({ rankTier: 1, onTheLine: true, change: "line" });
+    // already on the line: down to Peasant
+    expect(nextRankState({ rankTier: 1, onTheLine: true }, -6, false)).toEqual({ rankTier: 0, onTheLine: false, change: "down" });
+    // a big fall from higher up lands in Peasant too
+    expect(nextRankState({ rankTier: 2, onTheLine: true }, -1, false)).toEqual({ rankTier: 0, onTheLine: false, change: "down" });
+  });
+
+  it("Peasants can't be on the line, and get back to Recruit at 0", () => {
+    const peasant = { rankTier: 0, onTheLine: false };
+    expect(nextRankState(peasant, -50, false)).toEqual({ rankTier: 0, onTheLine: false, change: null });
+    expect(nextRankState(peasant, -3, true)).toEqual({ rankTier: 0, onTheLine: false, change: null });
+    expect(nextRankState(peasant, 0, true)).toEqual({ rankTier: 1, onTheLine: false, change: "up" });
+    expect(nextRankState(peasant, 160, true)).toEqual({ rankTier: 2, onTheLine: false, change: "up" });
   });
 
   it("the If you're right box knows when you'd rank up or drop", () => {
@@ -825,6 +860,22 @@ describe("disputing a settled call", () => {
       expect(redone.player).toEqual(straightToNo.get(uid)!.player);
       expect(redone.rankResult).toEqual(straightToNo.get(uid)!.rankResult);
     }
+  });
+
+  it("a flip can take Glory under 0, and undoing a loss under 0 adds it all back", () => {
+    const low = makeUser({ glory: 4, tokens: 0, wins: 0, calls: 0, rankTier: 1, onTheLine: true });
+    const win = { uid: "jake", tokenChange: 20, gloryChange: 6, won: true };
+    const loss = { uid: "jake", tokenChange: 0, gloryChange: -9, won: false };
+    const first = playerAfter(low, win, true); // 10 Glory
+    const redone = redoResult(first.player, { result: win, rankResult: first.rankResult! }, loss);
+    // back to 4, then the loss: -5, and on the line already so down to Peasant
+    expect(redone.player).toMatchObject({ glory: -5, rankTier: 0, onTheLine: false });
+
+    // the other way: a loss that left them at -5 is undone in full, then the win applies
+    const lost = playerAfter(low, loss, true);
+    expect(lost.player.glory).toBe(-5);
+    const backUp = redoResult(lost.player, { result: loss, rankResult: lost.rankResult! }, win);
+    expect(backUp.player.glory).toBe(10);
   });
 
   it("puts a rank up back, but not if something else moved the rank since", () => {

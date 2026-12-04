@@ -674,7 +674,7 @@ describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
     expect(jakeAfter).toEqual({ ...jakeBefore, tokens: jakeBefore.tokens + 30 });
     // maya lost to him like she would to anyone: 25 x (10 / 50) = 5 Glory, and it counts on her record
     const mayaAfter = await userStats(maya.uid);
-    expect(mayaAfter.glory).toBe(Math.max(100, mayaBefore.glory - 5));
+    expect(mayaAfter.glory).toBe(mayaBefore.glory - 5); // no floor anymore, so the whole loss comes off
     expect(mayaAfter.calls).toBe(mayaBefore.calls + 1);
     expect(mayaAfter.wins).toBe(mayaBefore.wins);
 
