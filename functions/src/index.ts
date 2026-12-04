@@ -879,7 +879,8 @@ export const searchGifs = onCall({ ...callable, secrets: [giphyKey] }, async (re
 
   const key = giphyKey.value();
   if (!key) throw new HttpsError("failed-precondition", "GIFs aren't set up yet");
-  const params = new URLSearchParams({ api_key: key, limit: String(GIF_RESULTS), rating: GIF_RATING, bundle: "messaging_non_clips" });
+  // no "bundle" here: GIPHY's smaller bundles leave out the still frames we need
+  const params = new URLSearchParams({ api_key: key, limit: String(GIF_RESULTS), rating: GIF_RATING });
   if (search) params.set("q", search);
   const res = await fetch(`https://api.giphy.com/v1/gifs/${search ? "search" : "trending"}?${params}`);
   if (!res.ok) {
@@ -889,7 +890,7 @@ export const searchGifs = onCall({ ...callable, secrets: [giphyKey] }, async (re
   const body = (await res.json()) as { data?: GiphyItem[] };
   const gifs = (body.data ?? []).map(gifFromGiphy).filter((g): g is Gif => g !== null);
 
-  gifCache.set(search, { at: Date.now(), gifs });
+  if (gifs.length > 0) gifCache.set(search, { at: Date.now(), gifs }); // an empty answer might be a hiccup, so ask again next time
   if (gifCache.size > 500) gifCache.clear(); // don't let it grow forever
   return { gifs };
 });
