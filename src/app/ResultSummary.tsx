@@ -41,7 +41,7 @@ export default function ResultSummary({
   return (
     <div className="result result-summary">
       <p className="label result-summary-label">
-        {call.status === "disputed" ? "Disputed" : "Settled"} · <SidePill call={call} side={call.outcome} />
+        {call.status === "disputed" ? "Disputed" : call.settledEarly ? "Settled early" : "Settled"} · <SidePill call={call} side={call.outcome} />
       </p>
       {/* the same headline as the result screen, or just the result if you weren't in it.
           a push has no winners or losers */}
@@ -51,7 +51,7 @@ export default function ResultSummary({
           <p className="result-summary-mine">Nobody won or lost. Everyone got their tokens back, and nobody&apos;s Glory moved.</p>
         </>
       ) : (
-        <h3>{!mine ? `Settled · ${sideName(call, call.outcome)}` : won ? "Called it." : "Not this time."}</h3>
+        <h3>{!mine ? `${call.settledEarly ? "Settled early" : "Settled"} · ${sideName(call, call.outcome)}` : won ? "Called it." : "Not this time."}</h3>
       )}
 
       {/* a pick on yourself only ever moves tokens */}

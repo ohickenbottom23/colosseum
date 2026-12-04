@@ -254,7 +254,12 @@ function RecordRow({ row, now, creatorName }: { row: Row; now: number; creatorNa
 
   // "NO · 20 tokens · 1.8x"
   const multiplier = result?.multiplier ?? (result?.won && pick.stake > 0 ? result.tokenChange / pick.stake : null);
-  const detail = [side, `${pick.stake} ${pick.stake === 1 ? "token" : "tokens"}`, counted && multiplier ? formatMultiplier(multiplier) : null]
+  const detail = [
+    side,
+    `${pick.stake} ${pick.stake === 1 ? "token" : "tokens"}`,
+    counted && multiplier ? formatMultiplier(multiplier) : null,
+    result && call.settledEarly ? "Settled early" : null,
+  ]
     .filter(Boolean)
     .join(" · ");
 

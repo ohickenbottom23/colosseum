@@ -126,7 +126,7 @@ export default function ResultPage() {
         <Punishment text={call.punishment} />
         <p className="result-call-meta">
           <SidePill call={call} side={call.outcome} />{" "}
-          {call.disputeResult === "flipped" ? "Changed by a vote after a dispute" : `Settled by ${nameOf(call.creatorId)}`}
+          {call.disputeResult === "flipped" ? "Changed by a vote after a dispute" : `Settled ${call.settledEarly ? "early " : ""}by ${nameOf(call.creatorId)}`}
         </p>
       </div>
 
