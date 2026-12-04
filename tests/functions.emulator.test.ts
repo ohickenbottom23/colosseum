@@ -1294,3 +1294,38 @@ describe("rank gear in the bell", { timeout: 60000 }, () => {
     expect((await listDocs(`users/${ctx.jake.uid}/notifications`)).filter((n) => n.type === "gear_unlocked")).toHaveLength(1);
   });
 });
+
+describe("settling early", { timeout: 30000 }, () => {
+  it("the creator can settle before the deadline, and it's marked early", async () => {
+    const { maya, jake, callId } = await setUp(); // deadline is a day away
+    await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 10 });
+    expect(await callFunction("resolveCall", jake.token, { predictionId: callId, outcome: "no" })).toEqual({
+      error: "Only the person who made the call can settle it",
+    });
+    expect(await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "yes" })).toEqual({ result: { status: "resolved" } });
+    const call = (await readDoc(`predictions/${callId}`)).fields;
+    expect(call.status.stringValue).toBe("resolved");
+    expect(call.settledEarly.booleanValue).toBe(true);
+  });
+
+  it("picks close the moment it's settled, so nobody can pick after", async () => {
+    const { maya, jake, callId } = await setUp();
+    const sam = await newPlayer("Sam");
+    const arenaId = (await readDoc(`predictions/${callId}`)).fields.arenaId.stringValue;
+    const code = (await readDoc(`arenas/${arenaId}`)).fields.inviteCode.stringValue;
+    await callFunction("joinArena", sam.token, { code });
+    await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 10 });
+    await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "yes" });
+    const before = await tokensOf(sam.uid);
+    expect(await callFunction("takeSide", sam.token, { predictionId: callId, side: "yes", stake: 5 })).toEqual({ error: "This call isn't open anymore" });
+    expect(await tokensOf(sam.uid)).toBe(before);
+  });
+
+  it("settled after the deadline isn't marked early", async () => {
+    const { maya, jake, callId } = await setUp();
+    await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 10 });
+    await setDeadline(callId, Date.now() - 60 * 1000);
+    await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "yes" });
+    expect((await readDoc(`predictions/${callId}`)).fields.settledEarly).toBeUndefined();
+  });
+});

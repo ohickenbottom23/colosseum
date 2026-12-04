@@ -57,6 +57,7 @@ Playing
 
 Resolution
 - The creator resolves it within 48 hours of the deadline. If they don't, it's voided, everyone gets their stake back, and the creator's `missedResolves` goes up.
+- The creator can also settle early, any time before the deadline: a quiet "Settle early" button on the call page opens the same settle step, and the confirm says "Settle early as YES? Picks close now, so nobody else can pick a side." Settling changes the status in the same transaction, so picks close at that moment (a pick in flight is turned down with "This call isn't open anymore", and nobody who hadn't picked loses anything). The call gets `settledEarly`, which shows as "Settled early · NO" and "Settled early by Maya" on the chat card. Disputes and voting work the same.
 - Before saving, settling shows a confirm step saying what it does to tokens ("Settle as YES? Riley loses 10 tokens, you get 15 back.")
 - Any participant can dispute a result, within 24 hours of it being settled, once per call (`disputeCall`). Then the whole arena votes, one vote per member, whether or not they picked a side (`voteOnDispute`).
   - The vote starts with the creator's vote (the result they settled) and the disputer's (the other side). Members get 24 hours, and it ends early once everyone in the arena has voted. After that the sweep decides it with the votes it has.

@@ -21,6 +21,7 @@ export default function MultiSettleSheet({
   myUid,
   nameOf,
   faceFor,
+  early = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +31,7 @@ export default function MultiSettleSheet({
   myUid: string;
   nameOf: (uid: string) => string;
   faceFor: (uid: string) => Face;
+  early?: boolean; // before the deadline: settling closes picks right away
 }) {
   const [choice, setChoice] = useState<Side | "none" | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -84,7 +86,8 @@ export default function MultiSettleSheet({
           <>
             {/* nothing is saved until they confirm, and it says exactly what it'll do */}
             <p className="settle-confirm">
-              <strong>Settle as {label}?</strong>{" "}
+              <strong>{early ? "Settle early" : "Settle"} as {label}?</strong>{" "}
+              {early && "Picks close now, so nobody else can pick a side. "}
               {choice === "none" ? "Everyone gets their tokens back, and nobody's Glory moves." : settleSummary(call, positions, choice!, myUid, nameOf)}
             </p>
             <button type="button" className="card-button" onClick={settle} disabled={saving}>

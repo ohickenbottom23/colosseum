@@ -64,12 +64,18 @@ export function sweepDecision(prediction: Prediction, positions: Position[], now
 
 // ---------- settling ----------
 
+// the creator can settle any time it's open, even before the deadline (settling early).
+// settling closes picks right away, since a pick needs the call to still be open
 export function canResolve(prediction: Prediction, uid: string, now: number): string | null {
   if (uid !== prediction.creatorId) return "Only the person who made the call can settle it";
   if (prediction.status !== "open") return "This call is already settled";
-  if (now < prediction.deadline) return "You can settle this after the deadline";
   if (resolveWindowExpired(prediction, now)) return "Too late, the 48 hours to settle this are up";
   return null;
+}
+
+// settling before the deadline. the call gets settledEarly so cards can say so
+export function isEarly(prediction: Pick<Prediction, "deadline">, now: number): boolean {
+  return now < prediction.deadline;
 }
 
 type Stats = Pick<User, "tokens" | "glory" | "wins" | "calls">;

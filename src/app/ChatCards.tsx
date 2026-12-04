@@ -109,7 +109,9 @@ export function SettledCard({ message, myUid, nameOf }: { message: ChatMessage; 
       <Link href={`/call/${callId}`} className="chat-card-title">
         {call?.text || "A call"}
       </Link>
-      <p className="chat-card-status">{message.byVote ? "Changed by a vote" : `Settled by ${who(message.uid)}`}</p>
+      <p className="chat-card-status">
+        {message.byVote ? "Changed by a vote" : `Settled ${call?.settledEarly ? "early " : ""}by ${who(message.uid)}`}
+      </p>
       <ul className="settled-lines">
         {(message.results ?? []).map((r) => (
           <li key={r.uid} className={r.won ? "win" : "loss"}>

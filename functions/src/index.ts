@@ -14,6 +14,7 @@ import { freeCallBackText, gearUnlockedText, onTheLineText, rankDownText, rankUp
 import {
   canDelete,
   canResolve,
+  isEarly,
   deletePayouts,
   canTakeSide,
   hasNoTakers,
@@ -717,8 +718,12 @@ export const resolveCall = onCall(callable, async (request) => {
     const call = await loadCall(tx, ref);
     if (!call) throw new HttpsError("not-found", "That call doesn't exist");
 
-    const problem = canResolve(call.prediction, uid, Date.now());
+    const now = Date.now();
+    const problem = canResolve(call.prediction, uid, now);
     if (problem) throw new HttpsError("failed-precondition", problem);
+    // settling before the deadline closes picks right away: this transaction changes the status,
+    // so a takeSide running at the same time gets retried and turned down ("isn't open anymore")
+    const early = isEarly(call.prediction, now) ? { settledEarly: true } : {};
 
     // multiple choice: "none" means none of the options happened, so everyone gets refunded
     if (call.prediction.kind === "multi" && outcome === "none") {
@@ -734,7 +739,7 @@ export const resolveCall = onCall(callable, async (request) => {
     }
 
     const payouts = settle(call.positions, outcome as Side);
-    finishCall(tx, ref, call, payouts, true, { status: "resolved", outcome: outcome as Side });
+    finishCall(tx, ref, call, payouts, true, { status: "resolved", outcome: outcome as Side, ...early });
     return "resolved";
   });
 

@@ -20,7 +20,7 @@ export function timeLeft(time: number, now: number): string {
 // the one line that says where a call is at, word for word the same everywhere:
 // "Picks close in 13h", "Picks closed · settles in 1d", "Waiting on Maya to settle", "Settled · NO"
 export function statusLine(call: Prediction, closeAt: number, now: number, creatorName: string): string {
-  if (call.status === "resolved") return `Settled · ${sideName(call, call.outcome)}`;
+  if (call.status === "resolved") return `${call.settledEarly ? "Settled early" : "Settled"} · ${sideName(call, call.outcome)}`;
   if (call.status === "disputed") return `Disputed · ${sideName(call, call.outcome)}`;
   if (call.status === "void") return "Didn't count";
   if (now < closeAt) return `Picks close in ${shortTime(closeAt - now)}`;

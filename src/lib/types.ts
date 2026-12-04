@@ -86,6 +86,7 @@ export interface Prediction {
   usedFreePlusCall?: boolean; // posted with the creator's free Plus call (they get it back if it doesn't count)
   closesAt?: number; // when picks close. chosen when it's posted and never changed (older calls close halfway)
   resolvedAt: number | null;
+  settledEarly?: boolean; // the creator settled it before the deadline
   // disputes. a call can be disputed once, in the 24 hours after it's settled
   disputedBy?: string;
   disputedAt?: number;

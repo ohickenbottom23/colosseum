@@ -22,7 +22,7 @@ import { repeatDay } from "@/lib/repeats";
 import { SideFaces, subjectFace } from "../../CallCard";
 import { useAuthUser, usePlayer, usePlayers } from "@/hooks";
 import { callInviteUrl, callText, dayAndClock, formatGlory, resultLine, settleSummary, statusLine, timeLeft, voidReasonText, errorText } from "@/format";
-import { canDelete, canResolve, canTakeSide, isAbout, picksCloseAt, previewIfRight } from "@/lib/resolve";
+import { canDelete, canResolve, canTakeSide, isAbout, isEarly, picksCloseAt, previewIfRight } from "@/lib/resolve";
 import { isPlusKind, kindOf, settleLabel, sideHint, sideName, sidesOf } from "@/lib/kinds";
 import SidePill from "../../ui/SidePill";
 import { choiceClass, choiceStyle } from "../../ChatCards";
@@ -71,6 +71,7 @@ export default function CallPage() {
   const [settleError, setSettleError] = useState("");
   const [settling, setSettling] = useState(false);
   const [settleSheet, setSettleSheet] = useState(false); // multiple choice settles in a sheet
+  const [settlingEarly, setSettlingEarly] = useState(false); // the creator tapped Settle early
 
 
   // signed out: show the call from its public preview so they know what they're joining.
@@ -197,8 +198,9 @@ export default function CallPage() {
       : null;
   const isCreator = call.creatorId === authUser.uid;
   const waitingOnResult = call.status === "open" && now >= call.deadline;
-  // null means the creator can settle it right now
+  // null means the creator can settle it right now (before the deadline too, that's settling early)
   const settleProblem = canResolve(call, authUser.uid, now);
+  const early = isEarly(call, now);
 
   async function backIt() {
     if (!player || !call || !side) return;
@@ -364,11 +366,18 @@ export default function CallPage() {
       </div>
       )}
 
-      {/* the creator settles it after the deadline */}
-      {waitingOnResult && isCreator && !settleProblem && (
+      {/* before the deadline the creator can settle early. it starts as one quiet button */}
+      {call.status === "open" && early && isCreator && !settleProblem && !settlingEarly && (
+        <button type="button" className="secondary settle-early" onClick={() => setSettlingEarly(true)}>
+          Settle early
+        </button>
+      )}
+
+      {/* the creator settles it after the deadline, or early once they've tapped Settle early */}
+      {call.status === "open" && isCreator && !settleProblem && (waitingOnResult || settlingEarly) && (
         <div className="form settle">
           <div className="field">
-            <span>What happened? {timeLeft(call.deadline + RESOLVE_WINDOW_MS, now)} to settle</span>
+            <span>{early ? "Settle early: what happened?" : `What happened? ${timeLeft(call.deadline + RESOLVE_WINDOW_MS, now)} to settle`}</span>
             {kind === "multi" ? (
               <>
                 <button type="button" className="main" onClick={() => setSettleSheet(true)}>
@@ -383,6 +392,7 @@ export default function CallPage() {
                   myUid={authUser.uid}
                   nameOf={nameOf}
                   faceFor={(u) => faceOf(u, players)}
+                  early={early}
                 />
               </>
             ) : !outcome ? (
@@ -397,7 +407,8 @@ export default function CallPage() {
               <>
                 {/* nothing is saved until they confirm, and it says exactly what it'll do */}
                 <p className="settle-confirm">
-                  <strong>Settle as {sideName(call, outcome)}?</strong>{" "}
+                  <strong>{early ? "Settle early" : "Settle"} as {sideName(call, outcome)}?</strong>{" "}
+                  {early && "Picks close now, so nobody else can pick a side. "}
                   {settleSummary(call, positions, outcome, authUser.uid, nameOf)}
                 </p>
                 <p className="muted settle-note">

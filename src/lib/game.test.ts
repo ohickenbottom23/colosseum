@@ -26,6 +26,7 @@ import {
   canDelete,
   deletePayouts,
   previewIfRight,
+  isEarly,
 } from "./resolve";
 import { gifFromGiphy, isGiphyUrl, validateGifSearch } from "./gifs";
 import { chatPhotoSize, fitInside, photoPath } from "./photos";
@@ -233,7 +234,7 @@ describe("creating and joining", () => {
   it("the resolve window still starts at the deadline, not when picks close", () => {
     const p = makePrediction();
     expect(resolveWindowExpired(p, 5 * DAY + 49 * 60 * 60 * 1000)).toBe(false);
-    expect(canResolve(p, "maya", 6 * DAY)).toBe("You can settle this after the deadline");
+    expect(canResolve(p, "maya", 5 * DAY + 49 * 60 * 60 * 1000)).toBeNull();
   });
 
   it("the subject can take a side on a call about them", () => {
@@ -363,10 +364,19 @@ describe("settling a call", () => {
   const HOUR = 60 * 60 * 1000;
   const p = makePrediction(); // maya made it, deadline at 10 days
 
-  it("only the creator can settle, and only after the deadline", () => {
+  it("only the creator can settle, after the deadline or early", () => {
     expect(canResolve(p, "maya", 10 * DAY + HOUR)).toBeNull();
     expect(canResolve(p, "jake", 10 * DAY + HOUR)).toBe("Only the person who made the call can settle it");
-    expect(canResolve(p, "maya", 9 * DAY)).toBe("You can settle this after the deadline");
+    expect(canResolve(p, "jake", 2 * DAY)).toBe("Only the person who made the call can settle it");
+    // early: any time it's open, even while picks are still open
+    expect(canResolve(p, "maya", 9 * DAY)).toBeNull();
+    expect(canResolve(p, "maya", 1000)).toBeNull();
+    expect(isEarly(p, 9 * DAY)).toBe(true);
+    expect(isEarly(p, 10 * DAY)).toBe(false);
+  });
+
+  it("once it's settled early, nobody can pick a side anymore", () => {
+    expect(canTakeSide({ ...p, status: "resolved", settledEarly: true }, makeUser(), 10, false, 1000)).toBe("This call isn't open anymore");
   });
 
   it("can't settle twice or after the 48 hours", () => {
@@ -1141,6 +1151,7 @@ describe("info line wording (the same words everywhere)", () => {
     expect(statusLine(call, DAY, 2 * DAY - HOUR, "Maya Lee")).toBe("Picks closed · settles in 1d");
     expect(statusLine(call, DAY, 3 * DAY + HOUR, "Maya Lee")).toBe("Waiting on Maya to settle");
     expect(statusLine({ ...call, status: "resolved", outcome: "no" }, DAY, 4 * DAY, "Maya Lee")).toBe("Settled · NO");
+    expect(statusLine({ ...call, status: "resolved", outcome: "no", settledEarly: true }, DAY, 4 * DAY, "Maya Lee")).toBe("Settled early · NO");
   });
 
   it("results say Called it or Missed, with tokens as profit", () => {

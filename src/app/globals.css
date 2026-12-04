@@ -4588,3 +4588,8 @@ button.collect-button {
   font-size: 13px;
   color: var(--cream-muted);
 }
+
+/* the creator's Settle early button on an open call */
+button.settle-early {
+  margin: 8px 0 16px;
+}
