@@ -373,15 +373,15 @@ describe("ranks move when a call is settled", { timeout: 60000 }, () => {
 
   it("a loss under the floor puts you on the line, and the next loss drops you", async () => {
     const ctx = await setUp();
-    await setRank(ctx.jake.uid, 152, 2, false);
+    await setRank(ctx.jake.uid, 151, 2, false);
 
-    // losing 10 tokens costs 25 x 0.2 = 5 glory: 152 -> 147, under Gladiator's 150
+    // losing 10 tokens costs 8.75 x 0.2 = 1.8 glory: 151 -> 149.2, under Gladiator's 150
     await playOne(ctx, 10, "yes");
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 147, rankTier: 2, onTheLine: true });
+    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 149.2, rankTier: 2, onTheLine: true });
 
-    // another 5: 147 -> 142, and since he was on the line he drops to Recruit
+    // another 1.8: 149.2 -> 147.4, and since he was on the line he drops to Recruit
     const callId = await playOne(ctx, 10, "yes");
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 142, rankTier: 1, onTheLine: false });
+    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 147.4, rankTier: 1, onTheLine: false });
     const r = (await readDoc(`predictions/${callId}/positions/${ctx.jake.uid}`)).fields.rankResult.mapValue.fields;
     expect([Number(r.before.integerValue), Number(r.after.integerValue)]).toEqual([2, 1]);
   });
@@ -672,9 +672,9 @@ describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
     // jake was right about himself: his 20 back plus maya's 10, and nothing else moves
     const jakeAfter = await userStats(jake.uid);
     expect(jakeAfter).toEqual({ ...jakeBefore, tokens: jakeBefore.tokens + 30 });
-    // maya lost to him like she would to anyone: 25 x (10 / 50) = 5 Glory, and it counts on her record
+    // maya lost to him like she would to anyone: 8.75 x (10 / 50) = 1.8 Glory, and it counts on her record
     const mayaAfter = await userStats(maya.uid);
-    expect(mayaAfter.glory).toBe(mayaBefore.glory - 5); // no floor anymore, so the whole loss comes off
+    expect(mayaAfter.glory).toBeCloseTo(mayaBefore.glory - 1.8, 5); // the whole loss comes off, there's no floor
     expect(mayaAfter.calls).toBe(mayaBefore.calls + 1);
     expect(mayaAfter.wins).toBe(mayaBefore.wins);
 

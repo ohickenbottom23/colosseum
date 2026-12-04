@@ -80,7 +80,7 @@ Tokens
 Glory
 - Start at 100. There's no floor: Glory can go below 0 (the secret Peasant rank).
 - Win: 50 x (0.2 + contrarian) x stakeFactor
-- Loss: 25 x stakeFactor (losing costs less than winning pays)
+- Loss: 8.75 x stakeFactor (on an even split, where half the others picked the other side, a win is 4x a loss). Any stake of 1 or more always loses something
 - contrarian = share of other players who picked the opposite side (0 to 1)
 - stakeFactor = stake / 50, capped at 2
 - Kept to one decimal place, so tiny stakes still win and lose a little

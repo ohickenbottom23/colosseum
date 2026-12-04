@@ -112,11 +112,11 @@ describe("glory", () => {
     expect(gloryForWin(10, 0)).toBe(2); // with the crowd
     expect(gloryForWin(10, 0.5)).toBe(7); // half against you
     expect(gloryForWin(10, 1)).toBe(12); // alone
-    expect(gloryForLoss(10)).toBe(5);
+    expect(gloryForLoss(10)).toBe(1.8);
   });
 
   it("losing costs less than winning gives", () => {
-    expect(gloryForLoss(50)).toBe(25);
+    expect(gloryForLoss(50)).toBe(8.8);
     expect(gloryForLoss(50)).toBeLessThan(gloryForWin(50, 0.5));
   });
 
@@ -261,7 +261,7 @@ describe("full settle", () => {
     expect(owen.gloryChange).toBe(60);
     expect(owen.tokenChange).toBe(200);
     expect(maya.won).toBe(false);
-    expect(maya.gloryChange).toBe(-25);
+    expect(maya.gloryChange).toBe(-8.8);
     expect(maya.tokenChange).toBe(0);
   });
 });
@@ -761,8 +761,65 @@ describe("making a call with no tokens", () => {
     const maya = payouts.find((x) => x.uid === "maya")!;
     const jake = payouts.find((x) => x.uid === "jake")!;
     expect(maya).toMatchObject({ tokenChange: 0, gloryChange: 0, won: true });
-    expect(jake).toMatchObject({ tokenChange: 0, gloryChange: -25, won: false });
+    expect(jake).toMatchObject({ tokenChange: 0, gloryChange: -8.8, won: false });
     expect(Number.isNaN(maya.tokenChange)).toBe(false);
+  });
+});
+
+// what a loss costs, locked in for every way a call can end
+describe("losing Glory", () => {
+  it("a win on an even split is worth 4 losses", () => {
+    expect(gloryForWin(100, 0.5)).toBe(70);
+    expect(gloryForLoss(100)).toBe(17.5);
+    expect(gloryForWin(100, 0.5) / gloryForLoss(100)).toBe(4);
+    // at 50 tokens the loss rounds to 8.8, so it's 4x give or take the rounding
+    expect(gloryForWin(50, 0.5) / gloryForLoss(50)).toBeCloseTo(4, 1);
+  });
+
+  it("you always lose something if you put tokens in", () => {
+    for (const stake of [1, 2, 3, 5, 10, 50, 100, 500]) expect(gloryForLoss(stake)).toBeGreaterThan(0);
+    expect(gloryForLoss(0)).toBe(0); // 0 tokens wins and loses nothing
+  });
+
+  it("a normal settle takes the loss off the loser's Glory", () => {
+    const positions = [pos("maya", "yes", 50), pos("ava", "yes", 50), pos("jake", "no", 50), pos("sam", "no", 50)];
+    const payouts = settle(positions, "yes");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ won: false, gloryChange: -8.8 });
+    expect(payouts.find((p) => p.uid === "sam")).toMatchObject({ won: false, gloryChange: -8.8 });
+    // winners had 2 of 3 others against them: 50 x (0.2 + 2/3) = 43.3
+    expect(payouts.find((p) => p.uid === "maya")).toMatchObject({ won: true, gloryChange: 43.3 });
+    const jake = playerAfter(makeUser({ glory: 100, rankTier: 1, onTheLine: false }), payouts.find((p) => p.uid === "jake")!, true);
+    expect(jake.player.glory).toBe(91.2);
+    expect(jake.rankResult).toMatchObject({ gloryBefore: 100, gloryAfter: 91.2 });
+  });
+
+  it("a dispute that flips the result takes the win back and the loss off", () => {
+    const positions = [pos("maya", "yes", 50), pos("jake", "no", 50), pos("sam", "no", 50)];
+    const call = makePrediction({ status: "resolved", outcome: "yes" });
+    const first = settle(positions, "yes"); // maya won
+    const flipped = payoutsAfterFlip(positions, call); // the vote says NO
+    const maya = makeUser({ glory: 100, rankTier: 1, onTheLine: false });
+    const afterFirst = playerAfter(maya, first.find((p) => p.uid === "maya")!, true);
+    expect(afterFirst.player.glory).toBe(160); // alone against 2: 50 x 1.2
+    const redone = redoResult(afterFirst.player, { result: first.find((p) => p.uid === "maya")!, rankResult: afterFirst.rankResult! }, flipped.find((p) => p.uid === "maya")!);
+    expect(redone.player.glory).toBe(91.2); // back to 100, then the 8.8 loss
+    expect(redone.rankResult).toMatchObject({ gloryBefore: 100, gloryAfter: 91.2 });
+  });
+
+  it("a multiple choice loss costs the same as any other", () => {
+    const positions = [pos("maya", "a", 50), pos("jake", "b", 50), pos("sam", "c", 25)];
+    const payouts = settle(positions, "a");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ won: false, gloryChange: -8.8 });
+    expect(payouts.find((p) => p.uid === "sam")).toMatchObject({ won: false, gloryChange: -4.4 }); // half the stake, half the loss
+    expect(payouts.find((p) => p.uid === "maya")).toMatchObject({ won: true, gloryChange: 60 }); // everyone else picked something else
+  });
+
+  it("a pick on yourself loses tokens but no Glory", () => {
+    const positions = [pos("maya", "yes", 50), { ...pos("jake", "no", 50), onSelf: true }];
+    const jake = settle(positions, "yes").find((p) => p.uid === "jake")!;
+    expect(jake).toMatchObject({ won: false, gloryChange: 0, tokenChange: 0, onSelf: true });
+    const after = playerAfter(makeUser({ glory: 120, tokens: 0, rankTier: 1, onTheLine: false }), jake, true);
+    expect(after.player.glory).toBe(120);
   });
 });
 

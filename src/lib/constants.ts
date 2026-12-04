@@ -3,7 +3,9 @@
 export const START_GLORY = 100; // there's no floor, Glory can go below 0 (that's Peasant)
 
 export const WIN_BASE = 50; // glory for a full stake win when you were alone against everyone (x1.2 with CROWD_MIN)
-export const LOSS_BASE = 25; // glory lost on a full stake loss, half of a win
+// glory lost on a full stake loss. on an even split (half the others on the other side) a win is
+// 50 x (0.2 + 0.5) = 35, so losing 8.75 makes a win worth 4 losses
+export const LOSS_BASE = 8.75;
 export const CROWD_MIN = 0.2; // even agreeing with everyone pays a little
 
 export const START_TOKENS = 50; // what a brand new player gets
