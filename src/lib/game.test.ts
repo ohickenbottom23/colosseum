@@ -33,7 +33,7 @@ import { chatPhotoSize, fitInside, photoPath } from "./photos";
 import { deadlineFromPreset, validateNewCall, NewCall, closeTimeFor, validateCloseTime } from "./calls";
 import { validateArenaName, isMember, canJoinArena, canMakeArena, canLeaveArena, canRemoveMember, ownerAfterLeaving, defaultArena } from "./arenas";
 import { REACTIONS, isReactionType, reactionId, reactionChips } from "./reactions";
-import { validateMessage, dayLabel, joinNames, memberLine } from "./chat";
+import { validateMessage, dayLabel, joinNames, memberLine, mentionQuery, mentionMatches, insertMention, mentionsIn, validMentions, splitMentions, mentionText } from "./chat";
 import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAfterFlip, redoResult } from "./disputes";
 import { playerAfter } from "./resolve";
 import { buildPreview } from "./previews";
@@ -909,6 +909,62 @@ describe("push", () => {
       expect(redone.player).toEqual(straight.player);
       expect(redone.rankResult).toEqual(straight.rankResult);
     }
+  });
+});
+
+describe("@ mentions", () => {
+  const members = [
+    { uid: "maya", name: "Maya" },
+    { uid: "max", name: "Max" },
+    { uid: "jake", name: "Jake" },
+  ];
+
+  it("knows when you're typing a mention", () => {
+    expect(mentionQuery("hey @ma")).toBe("ma");
+    expect(mentionQuery("@")).toBe("");
+    expect(mentionQuery("hey @maya ")).toBeNull(); // done, there's a space after it
+    expect(mentionQuery("email me at a@b")).toBeNull(); // an @ in the middle of a word isn't one
+    expect(mentionQuery("no at sign")).toBeNull();
+  });
+
+  it("the picker shows matching members, never you", () => {
+    expect(mentionMatches(members, "ma", "jake").map((m) => m.uid)).toEqual(["maya", "max"]);
+    expect(mentionMatches(members, "", "maya").map((m) => m.uid)).toEqual(["max", "jake"]);
+    expect(mentionMatches(members, "J", "maya").map((m) => m.uid)).toEqual(["jake"]);
+  });
+
+  it("picking one puts the name in", () => {
+    expect(insertMention("hey @ma", " see you", "Maya")).toBe("hey @Maya  see you");
+    expect(insertMention("@", "", "Jake")).toBe("@Jake ");
+  });
+
+  it("a message mentions the picked people still in the text, once each, never yourself, only members", () => {
+    const picked = [{ uid: "maya", name: "Maya" }, { uid: "jake", name: "Jake" }, { uid: "maya", name: "Maya" }];
+    expect(mentionsIn("@Maya you in?", picked, ["maya", "jake", "sam"], "sam")).toEqual(["maya"]); // Jake was deleted from the text
+    expect(mentionsIn("@Maya @Jake", picked, ["maya", "jake", "sam"], "maya")).toEqual(["jake"]);
+    expect(mentionsIn("@Maya @Jake", picked, ["jake"], "sam")).toEqual(["jake"]); // maya left the arena
+  });
+
+  it("the server checks a saved list the same way", () => {
+    expect(validMentions(["maya", "maya", "jake", 5, "ghost"], ["maya", "jake"], "jake")).toEqual(["maya"]);
+    expect(validMentions(Array.from({ length: 15 }, (_, i) => `u${i}`), Array.from({ length: 15 }, (_, i) => `u${i}`), "me")).toHaveLength(10);
+  });
+
+  it("splits a message so mentions can be highlighted", () => {
+    expect(splitMentions("yo @Maya and @Jake!", ["Maya", "Jake"])).toEqual([
+      { text: "yo ", mention: false },
+      { text: "@Maya", mention: true },
+      { text: " and ", mention: false },
+      { text: "@Jake", mention: true },
+      { text: "!", mention: false },
+    ]);
+    expect(splitMentions("no mentions", [])).toEqual([{ text: "no mentions", mention: false }]);
+    expect(splitMentions("@Sam isn't mentioned", ["Maya"])).toEqual([{ text: "@Sam isn't mentioned", mention: false }]);
+  });
+
+  it("the bell says who and where", () => {
+    expect(mentionText("Maya Lee", "Third Floor", "you coming tonight?")).toBe('Maya mentioned you in Third Floor: "you coming tonight?"');
+    expect(mentionText("Maya", "Dorm", "x".repeat(100))).toBe(`Maya mentioned you in Dorm: "${"x".repeat(57)}..."`);
   });
 });
 

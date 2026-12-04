@@ -57,6 +57,7 @@ export const PEASANT = { tier: 0, name: "Peasant", floor: -Infinity };
 // chat
 export const MAX_MESSAGE = 500; // characters in one chat message
 export const CHAT_PAGE = 50; // messages loaded at a time
+export const MAX_MENTIONS = 10; // @ mentions in one message (firestore.rules has it too)
 
 // GIFs in chat (from GIPHY)
 export const GIF_RATING = "r"; // the most GIPHY search will show: nothing explicit

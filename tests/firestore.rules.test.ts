@@ -371,6 +371,16 @@ describe("arena chat", () => {
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), message("jake", "I'm Jake")));
   });
 
+  it("a message can @mention people in the arena, never yourself or outsiders", async () => {
+    const send = (mentions: unknown) => addDoc(collection(as("maya"), "arenas/third/messages"), { ...message("maya", "@Jake you in?"), mentions });
+    await assertSucceeds(send(["jake"]));
+    await assertFails(send(["maya"])); // yourself
+    await assertFails(send(["sam"])); // not in this arena
+    await assertFails(send(["jake", "sam"]));
+    await assertFails(send([])); // leave it off instead of an empty list
+    await assertFails(send("jake")); // has to be a list
+  });
+
   it("people outside the arena can't read or send", async () => {
     await assertFails(getDocs(collection(as("sam"), "arenas/third/messages")));
     await assertFails(addDoc(collection(as("sam"), "arenas/third/messages"), message("sam", "let me in")));

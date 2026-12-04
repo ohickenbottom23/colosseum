@@ -22,13 +22,21 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
     }
 
-    // a chat message with some text, up to 500 characters
-    function isTextMessage(m) {
-      return m.keys().hasOnly(["kind", "uid", "text", "createdAt"])
+    // a chat message with some text, up to 500 characters. it can @mention up to 10 people:
+    // only members of this arena, and never yourself (src/lib/chat.ts works out the list)
+    function isTextMessage(m, arenaId) {
+      return m.keys().hasOnly(["kind", "uid", "text", "createdAt", "mentions"])
         && m.kind == "text"
         && m.text is string
         && m.text.size() > 0
-        && m.text.size() <= 500;
+        && m.text.size() <= 500
+        && (!("mentions" in m) || (
+          m.mentions is list
+          && m.mentions.size() > 0
+          && m.mentions.size() <= 10
+          && m.mentions.hasOnly(get(/databases/$(database)/documents/arenas/$(arenaId)).data.memberIds)
+          && !(request.auth.uid in m.mentions)
+        ));
     }
 
     // a link to one of GIPHY's own images, so nobody can post a random picture
@@ -154,7 +162,7 @@ service cloud.firestore {
         allow create: if inArena(arenaId)
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.createdAt == request.time
-          && (isTextMessage(request.resource.data) || isGifMessage(request.resource.data) || isPhotoMessage(request.resource.data, arenaId)
+          && (isTextMessage(request.resource.data, arenaId) || isGifMessage(request.resource.data) || isPhotoMessage(request.resource.data, arenaId)
             || isTauntMessage(request.resource.data) || isEmoteMessage(request.resource.data));
         allow update: if false;
         allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind in ["text", "gif", "photo", "taunt", "emote"];

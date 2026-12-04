@@ -3,7 +3,7 @@ import { getFirestore, DocumentReference, FieldValue, Transaction } from "fireba
 import { randomBytes } from "crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { onDocumentWritten } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { defineSecret } from "firebase-functions/params";
 import { DEFAULT_TIME_ZONE, GIF_RATING, GIF_RESULTS, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
 import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
@@ -26,6 +26,7 @@ import {
 } from "../../src/lib/resolve";
 import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall } from "../../src/lib/calls";
 import { buildPreview } from "../../src/lib/previews";
+import { mentionText, validMentions } from "../../src/lib/chat";
 import { canDispute, canVote, disputeResult, disputeSideFor, flippedSide, isValidVote, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
 import { isValidTimeZone, localDate, pickTimeZone, tokensToCollect } from "../../src/lib/tokens";
 import { Gif, GiphyItem, gifFromGiphy, validateGifSearch } from "../../src/lib/gifs";
@@ -1125,6 +1126,35 @@ export const removeMember = onCall(callable, async (request) => {
   if (typeof target !== "string" || !target || target.includes("/")) throw new HttpsError("invalid-argument", "Pick someone");
   const voided = await takeOutOfArena(arenaId, target, request.auth.uid, true);
   return { voided };
+});
+
+// ---------- @ mentions in chat ----------
+
+// someone sent a chat message that @mentions people: each of them gets a bell notice that opens
+// the arena's chat. only when a message is made (messages can't be edited, and deleting one does
+// nothing). the rules already checked the list, this checks it again against the arena.
+// the notice's id is the message's, so if this runs twice nobody gets it twice
+export const notifyMentions = onDocumentCreated("arenas/{arenaId}/messages/{messageId}", async (event) => {
+  const message = event.data?.data();
+  if (!message || message.kind !== "text" || !Array.isArray(message.mentions) || message.mentions.length === 0) return;
+  const { arenaId, messageId } = event.params;
+
+  const [arenaSnap, senderSnap] = await Promise.all([db.doc(`arenas/${arenaId}`).get(), db.doc(`users/${message.uid}`).get()]);
+  const arena = arenaSnap.data() as Arena | undefined;
+  if (!arena) return;
+  const sender = senderSnap.data() as User | undefined;
+  const targets = validMentions(message.mentions, arena.memberIds, message.uid);
+
+  const text = mentionText(sender?.displayName ?? "Someone", arena.name, message.text ?? "");
+  const at = Date.now();
+  await Promise.all(
+    targets.map((uid) =>
+      db
+        .doc(`users/${uid}/notifications/mention_${messageId}`)
+        .create({ type: "mention", text, callId: null, arenaId, at, read: false })
+        .catch(() => {}) // already there: this ran before
+    )
+  );
 });
 
 // ---------- GIFs in chat ----------

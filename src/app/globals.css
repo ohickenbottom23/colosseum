@@ -4639,3 +4639,50 @@ button.push-link {
 .punishment.on-cream .punishment-label {
   color: var(--muted);
 }
+
+/* @ mentions: the member picker over the input bar, and the name in a bubble */
+.chat-input {
+  position: relative;
+}
+
+.mention-picker {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 6px);
+  z-index: 41;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 6px 24px rgba(42, 10, 12, 0.25);
+}
+
+.mention-picker button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.mention-picker button:active {
+  background: #f2ece4;
+}
+
+.chat-mention {
+  font-weight: 800;
+  color: var(--garnet);
+}
+
+.chat-row.mine .chat-mention {
+  color: var(--cream);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

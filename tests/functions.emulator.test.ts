@@ -1426,3 +1426,46 @@ describe("punishments", { timeout: 60000 }, () => {
     expect((await readDoc(`predictions/${made.result.id}`)).fields.punishment).toBeUndefined();
   });
 });
+
+describe("@ mentions", { timeout: 60000 }, () => {
+  // a chat message, written straight to the database (the rules tests check what the app can write)
+  async function postMessage(arenaId: string, fields: Record<string, unknown>) {
+    const res = await fetch(`${FIRESTORE}/arenas/${arenaId}/messages`, { method: "POST", headers: ADMIN, body: JSON.stringify({ fields }) });
+    return ((await res.json()).name as string).split("/").pop()!;
+  }
+  const text = (uid: string, body: string, mentions: string[]) => ({
+    kind: { stringValue: "text" },
+    uid: { stringValue: uid },
+    text: { stringValue: body },
+    createdAt: { timestampValue: new Date().toISOString() },
+    mentions: { arrayValue: { values: mentions.map((m) => ({ stringValue: m })) } },
+  });
+
+  it("each mentioned member gets one bell notice that opens the arena's chat", async () => {
+    const { arenaId, maya, jake } = await setUp();
+    const id = await postMessage(arenaId, text(maya.uid, "@Jake you in tonight?", [jake.uid, jake.uid]));
+    const notices = await waitFor(() => listDocs(`users/${jake.uid}/notifications`), (n) => n.some((x) => x.type === "mention"));
+    const mention = notices.filter((n) => n.type === "mention");
+    expect(mention).toHaveLength(1);
+    expect(mention[0]).toMatchObject({ arenaId, text: 'Maya mentioned you in Third Floor: "@Jake you in tonight?"', read: false });
+    expect(id).toBeTruthy();
+  });
+
+  it("never yourself, and never someone outside the arena", async () => {
+    const { arenaId, maya } = await setUp();
+    const stranger = await newPlayer("Stranger");
+    await postMessage(arenaId, text(maya.uid, "@Maya @Stranger", [maya.uid, stranger.uid]));
+    await new Promise((r) => setTimeout(r, 1500));
+    expect((await listDocs(`users/${maya.uid}/notifications`)).filter((n) => n.type === "mention")).toEqual([]);
+    expect((await listDocs(`users/${stranger.uid}/notifications`)).filter((n) => n.type === "mention")).toEqual([]);
+  });
+
+  it("deleting the message doesn't send anything again", async () => {
+    const { arenaId, maya, jake } = await setUp();
+    const id = await postMessage(arenaId, text(maya.uid, "@Jake hi", [jake.uid]));
+    await waitFor(() => listDocs(`users/${jake.uid}/notifications`), (n) => n.some((x) => x.type === "mention"));
+    await fetch(`${FIRESTORE}/arenas/${arenaId}/messages/${id}`, { method: "DELETE", headers: ADMIN });
+    await new Promise((r) => setTimeout(r, 1500));
+    expect((await listDocs(`users/${jake.uid}/notifications`)).filter((n) => n.type === "mention")).toHaveLength(1);
+  });
+});

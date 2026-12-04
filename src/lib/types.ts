@@ -149,6 +149,7 @@ export interface ChatMessage {
   kind: "text" | "gif" | "photo" | "call" | "settled" | "dispute" | "taunt" | "emote"; // taunt and emote: Plus only, text is the id
   uid: string; // who sent it, or who the card is about (who posted, settled, or disputed the call)
   text?: string;
+  mentions?: string[]; // text messages: the uids @mentioned in it (they get a bell notice)
   gif?: Gif; // gif messages, from GIPHY
   photo?: ChatPhoto; // photo messages, the file is in storage
   callId?: string;
@@ -205,13 +206,15 @@ export interface GlorySnapshot {
 
 // users/{uid}/notifications/{id}: the bell. written only by Cloud Functions, and only for
 // the important stuff. the player can only mark them read
-export type NotificationType = "tokens" | "settled" | "rank_up" | "rank_down" | "on_the_line" | "plus_back" | "gear_unlocked";
+// ("tokens" is from before the daily tokens were collected by hand, there are old ones around)
+export type NotificationType = "tokens" | "settled" | "rank_up" | "rank_down" | "on_the_line" | "plus_back" | "gear_unlocked" | "mention";
 
 export interface BellNotification {
   id: string;
   type: NotificationType;
   text: string;
   callId: string | null; // tapping it opens this call, or Record if there isn't one
+  arenaId?: string | null; // a mention: tapping it opens that arena's chat
   at: number;
   read: boolean;
 }
