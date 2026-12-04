@@ -19,7 +19,6 @@ export function useAuthUser() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [setupError, setSetupError] = useState("");
-  const [granted, setGranted] = useState(0); // tokens they just got for today
   const [ready, setReady] = useState(false); // their player record is set up, so arena stuff can start
 
   useEffect(() => {
@@ -40,11 +39,8 @@ export function useAuthUser() {
             // the phone's timezone decides when their day starts. the server double checks it
             const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
             const referrer = localStorage.getItem(REFERRER_KEY) ?? undefined;
-            return httpsCallable<{ timeZone: string; referrer?: string }, { granted: number }>(functions, "ensureUser")({ timeZone, referrer })
-              .then((res) => {
-                setGranted(res.data.granted);
-                localStorage.removeItem(REFERRER_KEY);
-              })
+            return httpsCallable<{ timeZone: string; referrer?: string }, { ok: boolean }>(functions, "ensureUser")({ timeZone, referrer })
+              .then(() => localStorage.removeItem(REFERRER_KEY))
               .catch(() => setSetupError("Couldn't set up your account. Try again."))
               .finally(() => setReady(true));
           })
@@ -56,7 +52,7 @@ export function useAuthUser() {
     });
   }, []);
 
-  return { authUser, loading, setupError, granted, ready };
+  return { authUser, loading, setupError, ready };
 }
 
 // you and everyone who shares an arena with you, for names and faces. arena pages filter it

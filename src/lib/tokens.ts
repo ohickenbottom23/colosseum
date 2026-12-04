@@ -1,11 +1,18 @@
 import { Position, Side } from "./types";
 import { DAILY_TOKENS, TOKEN_CAP, DEFAULT_TIME_ZONE, TIME_ZONE_CHANGE_COOLDOWN_MS } from "./constants";
 
-// adds 50 once a day, but won't push you over the cap
+// adds 50 once a day, but won't push you over the cap (only up to 200).
+// winning isn't capped, so you can be over 200, the daily tokens just stop there
 export function dailyGrant(tokens: number, lastGrantDate: string, today: string): number {
   if (lastGrantDate === today) return tokens;
   if (tokens >= TOKEN_CAP) return tokens;
   return Math.min(tokens + DAILY_TOKENS, TOKEN_CAP);
+}
+
+// how many tokens tapping Collect gives today. 0 if they already collected today, or they're at
+// 200 or more. missed days don't add up, it's only ever today's
+export function tokensToCollect(tokens: number, lastGrantDate: string, today: string): number {
+  return dailyGrant(tokens, lastGrantDate, today) - tokens;
 }
 
 // is this a real timezone name like "America/Chicago"

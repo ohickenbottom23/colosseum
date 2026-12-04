@@ -4537,3 +4537,45 @@ button.emote-button {
   font-family: var(--font-anton), Impact, sans-serif;
   font-size: 12px;
 }
+
+/* today's tokens on Home, waiting to be collected */
+.collect-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.collect-card div {
+  flex: 1;
+  min-width: 0;
+}
+
+.collect-card p {
+  margin: 0;
+}
+
+.collect-title {
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.collect-text {
+  margin-top: 2px !important;
+  font-size: 13px;
+  color: var(--cream-muted);
+}
+
+button.collect-button {
+  flex: none;
+  width: auto;
+  padding: 10px 16px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.collect-full {
+  margin: 0 0 18px;
+  font-size: 13px;
+  color: var(--cream-muted);
+}

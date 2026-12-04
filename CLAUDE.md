@@ -74,7 +74,8 @@ Arenas
 - When someone leaves or is removed, open calls in that arena they made, or that are about them, are voided with everyone refunded (`member_left`, no missed resolve). Calls about them also get their text wiped. Their picks on other people's calls stay and settle normally.
 
 Tokens
-- 50 tokens a day, but the daily grant won't push you past 200
+- 50 tokens a day, collected by hand: they wait on Home ("Today's tokens", Collect +50) until the player taps Collect. `collectTokens` gives them at most once per local day (their `timeZone`, kept up to date by `ensureUser`), and missed days don't add up. Opening the app doesn't give tokens anymore, and nothing goes in the bell for them.
+- The daily tokens only go up to 200 (180 collects 20, 200 or more collects nothing until they spend some). Winning isn't capped, so tokens can go past 200 that way
 - Winners get their stake back plus a share of the losers' pot, split by how much they staked. If nobody won, the pot disappears.
 
 Glory
@@ -120,7 +121,7 @@ Screens and navigation
   - You see someone's picks only in arenas you share with them, enforced by the rules on positions (`arenaId` has to be one of your arenas). That query (`uid ==` them, `arenaId in` your shared arenas) needs the positions (uid, arenaId) collection group index in `firestore.indexes.json`. The emulator doesn't check indexes, so a test in `game.test.ts` makes sure it's there. With no arena in common you only see their public profile: rank, Glory, stats, and the Glory chart.
   - `profiles/{uid}` (public profile) and `profiles/{uid}/glory` (a snapshot whenever Glory changes) are written only by Cloud Functions. Best win and streak live on the player record too.
 - Arenas: the arena switcher, members and call count, a Settings sheet (rename and remove people for whoever made it, leave, new arena), the podium and standings, and the arena's history (every call, with your Glory change, "Sat out", or "Refunded", and nothing for picks on yourself).
-- The bell: `users/{uid}/notifications`, written only by Cloud Functions, for daily tokens, a call you were in settling (or a vote changing it), rank up or down, the on-the-line warning, "Your free Plus call is back" (`plus_back`), and "You made Champion · The laurel is unlocked for your avatar" (`gear_unlocked`, the first time `peakRank` reaches Champion or Legend, which opens the avatar builder). Nothing else goes in it. `announcements` are written by hand in the console and everyone signed in can read them. Players can only mark their own notifications read and save when they last read announcements (`users/{uid}/bell/state`).
+- The bell: `users/{uid}/notifications`, written only by Cloud Functions, for a call you were in settling (or a vote changing it), rank up or down, the on-the-line warning, "Your free Plus call is back" (`plus_back`), and "You made Champion · The laurel is unlocked for your avatar" (`gear_unlocked`, the first time `peakRank` reaches Champion or Legend, which opens the avatar builder). Nothing else goes in it. `announcements` are written by hand in the console and everyone signed in can read them. Players can only mark their own notifications read and save when they last read announcements (`users/{uid}/bell/state`).
 
 Result moment
 - The first time someone opens the app after a call they were in settles, home sends them to the full result screen (`/result/{id}`): Called it or Not this time, Glory change, rank bar moving up or down, who was right and who missed, Share to the group chat.
@@ -154,7 +155,7 @@ All the numbers are in `src/lib/constants.ts` and will get tuned after real peop
 
 Friends will try to cheat. Clients must never write glory, tokens, wins, calls, or arena membership directly.
 - Taking a side (deducting tokens and writing the position) happens in one transaction
-- Settling, voiding, and the daily grant happen in Cloud Functions
+- Settling, voiding, and collecting the daily tokens happen in Cloud Functions
 - Firestore rules block clients from editing those fields
 - `avatar`, `peakRank`, and every Plus field on the user are written only by Cloud Functions (users can't write their own doc at all)
 - Membership lives in two places that change together, only in Cloud Functions: `arenas/{id}.memberIds` and `users/{uid}.arenaIds`. The rules check `arenaIds` on your own user doc.

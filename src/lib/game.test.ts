@@ -10,7 +10,7 @@ import {
   leaderboardScore,
   rankPlayers,
 } from "./glory";
-import { dailyGrant, splitPot, isValidTimeZone, localDate, pickTimeZone } from "./tokens";
+import { dailyGrant, tokensToCollect, splitPot, isValidTimeZone, localDate, pickTimeZone } from "./tokens";
 import {
   canCreate,
   canTakeSide,
@@ -36,7 +36,7 @@ import { validateMessage, dayLabel, joinNames, memberLine } from "./chat";
 import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAfterFlip, redoResult } from "./disputes";
 import { playerAfter } from "./resolve";
 import { buildPreview } from "./previews";
-import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText, tokensText } from "./record";
+import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText } from "./record";
 import { errorText, resultLine, shortTime, statusLine } from "../format";
 import { tierForGlory, rankName, rankNumeral, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
@@ -150,6 +150,24 @@ describe("tokens", () => {
   it("daily grant stops at the cap", () => {
     expect(dailyGrant(180, "2026-11-19", "2026-11-20")).toBe(200);
     expect(dailyGrant(300, "2026-11-19", "2026-11-20")).toBe(300);
+  });
+
+  it("Collect gives today's 50, only up to 200, and nothing twice in a day", () => {
+    expect(tokensToCollect(20, "2026-11-19", "2026-11-20")).toBe(50);
+    expect(tokensToCollect(180, "2026-11-19", "2026-11-20")).toBe(20); // only up to 200
+    expect(tokensToCollect(200, "2026-11-19", "2026-11-20")).toBe(0);
+    expect(tokensToCollect(260, "2026-11-19", "2026-11-20")).toBe(0);
+    expect(tokensToCollect(20, "2026-11-20", "2026-11-20")).toBe(0); // already collected today
+  });
+
+  it("missed days don't add up", () => {
+    // last collected a week ago: still just today's 50
+    expect(tokensToCollect(0, "2026-11-13", "2026-11-20")).toBe(50);
+  });
+
+  it("winning can take you past 200, only the daily tokens stop there", () => {
+    const returns = splitPot([pos("a", "yes", 190), pos("b", "no", 100)], "yes");
+    expect(190 - 190 + returns.get("a")!).toBe(290); // they had 190, staked it all, and got 290 back
   });
 
   it("winners split the losers pot by how much they staked", () => {
@@ -1172,7 +1190,6 @@ describe("record stats: best win and streak", () => {
 
 describe("what the bell says", () => {
   it("only the important stuff, in plain words", () => {
-    expect(tokensText(50)).toBe("+50 tokens for today");
     expect(settledText("Jake skips class", { won: true, tokenChange: 30 }, 10, 12)).toBe("Called it: Jake skips class · +12 Glory, +20 tokens");
     expect(settledText("Jake skips class", { won: false, tokenChange: 0 }, 10, -5)).toBe("Missed: Jake skips class · −5 Glory, −10 tokens");
     expect(settledText("Riley naps", { won: true, tokenChange: 50, onSelf: true }, 15, 0)).toBe("Called it on yourself: Riley naps · +35 tokens");

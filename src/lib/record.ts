@@ -41,10 +41,6 @@ export function statsAfterFlip(
 const glory = (n: number) => `${n >= 0 ? "+" : "−"}${Math.round(Math.abs(n) * 10) / 10} Glory`;
 const tokens = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)} ${Math.abs(n) === 1 ? "token" : "tokens"}`;
 
-export function tokensText(granted: number): string {
-  return `+${granted} tokens for today`;
-}
-
 // "Called it: Riley sleeps through his 9am · +30 Glory, +20 tokens"
 export function settledText(callText: string, payout: Pick<Payout, "won" | "tokenChange" | "onSelf">, stake: number, gloryMoved: number): string {
   const how = payout.won ? "Called it" : "Missed";

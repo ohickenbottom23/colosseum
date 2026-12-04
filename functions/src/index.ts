@@ -10,7 +10,7 @@ import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankRes
 import { tierForGlory } from "../../src/lib/ranks";
 import { applyGlory } from "../../src/lib/glory";
 import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, canRenameArena, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
-import { freeCallBackText, gearUnlockedText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory, tokensText } from "../../src/lib/record";
+import { freeCallBackText, gearUnlockedText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory } from "../../src/lib/record";
 import {
   canDelete,
   canResolve,
@@ -26,7 +26,7 @@ import {
 import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall } from "../../src/lib/calls";
 import { buildPreview } from "../../src/lib/previews";
 import { canDispute, canVote, disputeResult, disputeSideFor, flippedSide, isValidVote, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
-import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
+import { isValidTimeZone, localDate, pickTimeZone, tokensToCollect } from "../../src/lib/tokens";
 import { Gif, GiphyItem, gifFromGiphy, validateGifSearch } from "../../src/lib/gifs";
 import { AvatarLook, checkAvatar, cleanAvatar, gearForTier, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
 import { freeCallComesBack, plusCallAccess, referrerFor } from "../../src/lib/plus";
@@ -108,8 +108,8 @@ export const ensureUser = onCall(callable, async (request) => {
   const referrer = request.data?.referrer;
   const referrerRef = typeof referrer === "string" && referrer && !referrer.includes("/") ? db.doc(`users/${referrer}`) : null;
 
-  // transaction so two calls at once can't both create it or both get the grant
-  const granted = await db.runTransaction(async (tx) => {
+  // transaction so two calls at once can't both create it
+  await db.runTransaction(async (tx) => {
     const [snap, profileSnap, referrerSnap] = await Promise.all([tx.get(ref), tx.get(profileRef), referrerRef ? tx.get(referrerRef) : null]);
     const now = Date.now();
 
@@ -148,7 +148,7 @@ export const ensureUser = onCall(callable, async (request) => {
       // their public profile, and the first point on their Glory chart
       tx.set(profileRef, profileOf(user));
       tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
-      return 0;
+      return;
     }
 
     const user = snap.data() as User;
@@ -165,8 +165,8 @@ export const ensureUser = onCall(callable, async (request) => {
         .map((p) => ({ won: p.result!.won, tokenChange: p.result!.tokenChange, stake: p.stake, onSelf: p.onSelf }));
       stats = statsFromHistory(settled);
     }
+    // the timezone decides when their day starts for Collect (collectTokens)
     const tz = pickTimeZone(user.timeZone, fromPhone, user.timeZoneChangedAt ?? 0, now);
-    const today = localDate(now, tz.timeZone);
 
     const updates: Partial<User> = {};
     // players made before arenas or ranks existed don't have these yet
@@ -184,15 +184,6 @@ export const ensureUser = onCall(callable, async (request) => {
       updates.timeZoneChangedAt = now;
     }
 
-    // save today even if they're at the cap, so they can't spend down and claim again later today
-    let granted = 0;
-    if (user.lastGrantDate !== today) {
-      const tokens = dailyGrant(user.tokens, user.lastGrantDate, today);
-      granted = tokens - user.tokens;
-      updates.tokens = tokens;
-      updates.lastGrantDate = today;
-    }
-
     if (stats) Object.assign(updates, stats);
     if (Object.keys(updates).length > 0) tx.update(ref, updates);
 
@@ -203,8 +194,27 @@ export const ensureUser = onCall(callable, async (request) => {
     } else if (stats || updates.avatar) {
       tx.set(profileRef, profileOf({ ...user, ...updates }));
     }
-    if (granted > 0) notify(tx, uid, "tokens", tokensText(granted), null, now);
-    return granted;
+  });
+
+  return { ok: true };
+});
+
+// the daily tokens. they wait until the player taps Collect on home, once per day in their own
+// timezone (ensureUser keeps that up to date). 50, but only up to 200. missed days don't add up
+export const collectTokens = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const ref = db.doc(`users/${request.auth.uid}`);
+
+  const granted = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
+    const user = snap.data() as User;
+    const today = localDate(Date.now(), isValidTimeZone(user.timeZone) ? user.timeZone : DEFAULT_TIME_ZONE);
+    if (user.lastGrantDate === today) throw new HttpsError("failed-precondition", "You already collected today's tokens");
+    const amount = tokensToCollect(user.tokens, user.lastGrantDate, today);
+    if (amount <= 0) throw new HttpsError("failed-precondition", "You're at 200 tokens. Spend some, then collect today's");
+    tx.update(ref, { tokens: user.tokens + amount, lastGrantDate: today });
+    return amount;
   });
 
   return { granted };

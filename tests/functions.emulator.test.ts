@@ -794,15 +794,54 @@ describe("records, profiles and the bell", { timeout: 60000 }, () => {
     expect((await listDocs(`users/${jake.uid}/notifications`)).find((n) => n.type === "settled")!.text).toMatch(/on yourself/);
   });
 
-  it("the daily tokens go in the bell", async () => {
-    const nora = await newPlayer("Nora");
-    await fetch(`${FIRESTORE}/users/${nora.uid}?updateMask.fieldPaths=lastGrantDate`, {
+});
+
+describe("collecting the daily tokens", { timeout: 30000 }, () => {
+  // pretend they last collected on some other day, with this many tokens
+  async function setTokens(uid: string, tokens: number, lastGrantDate: string) {
+    await fetch(`${FIRESTORE}/users/${uid}?updateMask.fieldPaths=tokens&updateMask.fieldPaths=lastGrantDate`, {
       method: "PATCH",
       headers: ADMIN,
-      body: JSON.stringify({ fields: { lastGrantDate: { stringValue: "2000-01-01" } } }),
+      body: JSON.stringify({ fields: { tokens: { integerValue: String(tokens) }, lastGrantDate: { stringValue: lastGrantDate } } }),
     });
+  }
+
+  it("opening the app doesn't give them anymore, and nothing goes in the bell", async () => {
+    const nora = await newPlayer("Nora");
+    await setTokens(nora.uid, 20, "2000-01-01");
     await callFunction("ensureUser", nora.token, { timeZone: "America/Chicago" });
-    expect((await listDocs(`users/${nora.uid}/notifications`)).map((n) => n.text)).toContain("+50 tokens for today");
+    expect(await tokensOf(nora.uid)).toBe(20);
+    expect(await listDocs(`users/${nora.uid}/notifications`)).toEqual([]);
+  });
+
+  it("Collect gives today's 50 once, and the second tap gets nothing", async () => {
+    const nora = await newPlayer("Nora");
+    await setTokens(nora.uid, 20, "2000-01-01");
+    expect(await callFunction("collectTokens", nora.token, {})).toEqual({ result: { granted: 50 } });
+    expect(await tokensOf(nora.uid)).toBe(70);
+    expect(await callFunction("collectTokens", nora.token, {})).toEqual({ error: "You already collected today's tokens" });
+    expect(await tokensOf(nora.uid)).toBe(70);
+  });
+
+  it("a brand new player's starting tokens are today's", async () => {
+    const nora = await newPlayer("Nora");
+    expect(await callFunction("collectTokens", nora.token, {})).toEqual({ error: "You already collected today's tokens" });
+  });
+
+  it("only up to 200, and nothing at 200 or more", async () => {
+    const nora = await newPlayer("Nora");
+    await setTokens(nora.uid, 180, "2000-01-01");
+    expect(await callFunction("collectTokens", nora.token, {})).toEqual({ result: { granted: 20 } });
+    expect(await tokensOf(nora.uid)).toBe(200);
+
+    const ben = await newPlayer("Ben");
+    await setTokens(ben.uid, 260, "2000-01-01");
+    expect(await callFunction("collectTokens", ben.token, {})).toEqual({ error: "You're at 200 tokens. Spend some, then collect today's" });
+    expect(await tokensOf(ben.uid)).toBe(260);
+  });
+
+  it("needs you signed in", async () => {
+    expect(await callFunction("collectTokens", null, {})).toEqual({ error: "Sign in first" });
   });
 });
 
