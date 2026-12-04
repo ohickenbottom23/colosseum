@@ -15,6 +15,11 @@ export function tokensToCollect(tokens: number, lastGrantDate: string, today: st
   return dailyGrant(tokens, lastGrantDate, today) - tokens;
 }
 
+// one ad a day, in the player's own day (like Collect). it isn't capped at 200
+export function canWatchAd(lastAdDate: string | undefined, today: string): boolean {
+  return lastAdDate !== today;
+}
+
 // is this a real timezone name like "America/Chicago"
 export function isValidTimeZone(tz: unknown): tz is string {
   if (typeof tz !== "string" || tz.length === 0 || tz.length > 64) return false;

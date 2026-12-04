@@ -15,6 +15,7 @@ import Landing from "./Landing";
 import NewArenaForm from "./NewArenaForm";
 import RankStrip from "./RankStrip";
 import CollectCard from "./CollectCard";
+import AdTokens from "./AdTokens";
 import AppHeader from "./AppHeader";
 import SettleItCard from "./SettleItCard";
 import WaitingList from "./WaitingList";
@@ -154,6 +155,7 @@ export default function Home() {
         <>
           <RankStrip player={player} />
           <CollectCard player={player} />
+          <AdTokens player={player} />
           {/* new players get a reminder of what's what, until they've had a few calls settle */}
           {player.calls < 3 && (
             <p className="explainer">Tokens are what you put behind a call. Glory is your record for being right.</p>

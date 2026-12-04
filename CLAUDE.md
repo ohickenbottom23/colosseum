@@ -81,6 +81,7 @@ Arenas
 
 Tokens
 - 50 tokens a day, collected by hand: they wait on Home ("Today's tokens", Collect +50) until the player taps Collect. `collectTokens` gives them at most once per local day (their `timeZone`, kept up to date by `ensureUser`), and missed days don't add up. Opening the app doesn't give tokens anymore, and nothing goes in the bell for them.
+- Watch an ad for tokens (`AdTokens` on Home, under Collect): +10 tokens (`AD_TOKENS`) once a day in the player's own day (`lastAdDate`, `canWatchAd`), not capped at 200. It's a prototype: there are no real ads. The sheet shows a placeholder ("An ad would play here") with a 15 second countdown, then Collect calls `watchAd`, which gives the tokens. Nothing can check an ad really played, which is why it's only once a day. The only ads are ones people choose to watch for tokens. Never ads in the way of using the app.
 - The daily tokens only go up to 200 (180 collects 20, 200 or more collects nothing until they spend some). Winning isn't capped, so tokens can go past 200 that way
 - Winners get their stake back plus a share of the losers' pot, split by how much they staked. If nobody won, the pot disappears.
 
@@ -96,7 +97,7 @@ Glory
 
 Colosseum Plus (`src/lib/plus.ts`)
 - A one-time $4.99 unlock (`plusOwned` on the user, only Cloud Functions set it). Plus never helps anyone win a call. It unlocks over/under and multiple choice calls, repeat calls, punishments, Plus avatar gear, GIFs in chat, and taunts and emotes in chat. Free players keep everything else.
-- It's a prototype: there's no payment anywhere. The store (`/plus`) calls `buyPlus`, which just turns it on, and says so under the button. "Turn Plus off (testing)" in the account sheet calls `buyPlus` with `{ on: false }`, which also takes off Plus gear and stops repeat calls. No ads, ever.
+- It's a prototype: there's no payment anywhere. The store (`/plus`) calls `buyPlus`, which just turns it on, and says so under the button. "Turn Plus off (testing)" in the account sheet calls `buyPlus` with `{ on: false }`, which also takes off Plus gear and stops repeat calls.
 - Anywhere a Plus feature is locked, tapping it opens the store.
 - Referrals: invite links carry who shared them (`r=uid`). A brand new account made from one saves `referredBy` and adds 1 to the sharer's `referralCount` (only in `ensureUser` when the account is first made, never for yourself). At 5 or more the store's button says "Get Plus · $1.99".
 - The free Plus call: everyone gets one over/under or multiple choice call without Plus (`freePlusCall`: `"unused"`, or the call id it went on; missing means unused). Plus owners never use it. Home shows "You have 1 free Plus call" until it's used. If that call is voided for any reason except the creator missing the settle window, it comes back (`finishCall`) with a bell notification.
@@ -175,7 +176,7 @@ Friends will try to cheat. Clients must never write glory, tokens, wins, calls, 
 
 In: Google sign-in, arenas and invite links, create a call, pick a side, resolve, Glory updates, leaderboard tab. The home screen shows open calls that still need your side.
 
-Not yet: activity feed, seasons, real payments, ads (never).
+Not yet: activity feed, seasons, real payments, real ads (the ad for tokens is a placeholder).
 
 ## Open questions
 

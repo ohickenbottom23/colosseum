@@ -5,7 +5,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { defineSecret } from "firebase-functions/params";
-import { DEFAULT_TIME_ZONE, GIF_RATING, GIF_RESULTS, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
+import { AD_TOKENS, DEFAULT_TIME_ZONE, GIF_RATING, GIF_RESULTS, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
 import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
 import { tierForGlory } from "../../src/lib/ranks";
 import { applyGlory } from "../../src/lib/glory";
@@ -28,7 +28,7 @@ import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall 
 import { buildPreview } from "../../src/lib/previews";
 import { mentionText, validMentions } from "../../src/lib/chat";
 import { canDispute, canVote, disputeResult, disputeSideFor, flippedSide, isValidVote, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
-import { isValidTimeZone, localDate, pickTimeZone, tokensToCollect } from "../../src/lib/tokens";
+import { canWatchAd, isValidTimeZone, localDate, pickTimeZone, tokensToCollect } from "../../src/lib/tokens";
 import { Gif, GiphyItem, gifFromGiphy, validateGifSearch } from "../../src/lib/gifs";
 import { AvatarLook, checkAvatar, cleanAvatar, gearForTier, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
 import { freeCallComesBack, plusCallAccess, referrerFor } from "../../src/lib/plus";
@@ -217,6 +217,26 @@ export const collectTokens = onCall(callable, async (request) => {
     if (amount <= 0) throw new HttpsError("failed-precondition", "You're at 200 tokens. Spend some, then collect today's");
     tx.update(ref, { tokens: user.tokens + amount, lastGrantDate: today });
     return amount;
+  });
+
+  return { granted };
+});
+
+// watched an ad: +10 tokens, once a day in their own timezone, not capped at 200.
+// THIS IS A PROTOTYPE: there are no real ads, the app just shows a placeholder for a few seconds.
+// there's nothing to check that an ad really played, which is why it's only once a day
+export const watchAd = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const ref = db.doc(`users/${request.auth.uid}`);
+
+  const granted = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
+    const user = snap.data() as User;
+    const today = localDate(Date.now(), isValidTimeZone(user.timeZone) ? user.timeZone : DEFAULT_TIME_ZONE);
+    if (!canWatchAd(user.lastAdDate, today)) throw new HttpsError("failed-precondition", "You already watched one today. Come back tomorrow");
+    tx.update(ref, { tokens: user.tokens + AD_TOKENS, lastAdDate: today });
+    return AD_TOKENS;
   });
 
   return { granted };

@@ -45,6 +45,7 @@ export interface User {
   overruled: number; // calls they settled that a dispute vote overturned
   arenaIds: string[]; // arenas they're in. only Cloud Functions change this, the rules read it
   lastGrantDate: string; // "2026-11-20" in their timezone, for the daily token grant
+  lastAdDate?: string; // the last day they watched an ad for tokens (once a day)
   timeZone: string; // like "America/Chicago", decides when their day starts
   timeZoneChangedAt: number; // so they can only switch once a week
   rankTier: number; // 1 Recruit to 5 Legend. only the settle function changes it

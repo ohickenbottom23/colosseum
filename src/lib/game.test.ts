@@ -10,7 +10,7 @@ import {
   leaderboardScore,
   rankPlayers,
 } from "./glory";
-import { dailyGrant, tokensToCollect, splitPot, isValidTimeZone, localDate, pickTimeZone } from "./tokens";
+import { dailyGrant, tokensToCollect, canWatchAd, splitPot, isValidTimeZone, localDate, pickTimeZone } from "./tokens";
 import {
   canCreate,
   canTakeSide,
@@ -160,6 +160,12 @@ describe("tokens", () => {
     expect(tokensToCollect(200, "2026-11-19", "2026-11-20")).toBe(0);
     expect(tokensToCollect(260, "2026-11-19", "2026-11-20")).toBe(0);
     expect(tokensToCollect(20, "2026-11-20", "2026-11-20")).toBe(0); // already collected today
+  });
+
+  it("one ad a day", () => {
+    expect(canWatchAd(undefined, "2026-11-20")).toBe(true); // never watched one
+    expect(canWatchAd("2026-11-19", "2026-11-20")).toBe(true);
+    expect(canWatchAd("2026-11-20", "2026-11-20")).toBe(false);
   });
 
   it("missed days don't add up", () => {

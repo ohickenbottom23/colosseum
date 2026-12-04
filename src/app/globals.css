@@ -4705,3 +4705,38 @@ button.push-link {
   padding: 0;
   accent-color: var(--garnet-deep);
 }
+
+/* watch an ad for tokens (a prototype, no real ads yet) */
+button.ad-button {
+  margin: -8px 0 18px;
+  padding: 10px 16px;
+  font-size: 14px;
+}
+
+.ad-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ad-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  padding: 16px;
+  border: 2px dashed var(--panel-border);
+  border-radius: 14px;
+  text-align: center;
+}
+
+.ad-placeholder p {
+  margin: 4px 0;
+}
+
+.ad-wait {
+  margin: 0;
+  text-align: center;
+  font-weight: 700;
+}

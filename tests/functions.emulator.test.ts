@@ -1497,3 +1497,29 @@ describe("@ mentions", { timeout: 60000 }, () => {
     expect((await listDocs(`users/${jake.uid}/notifications`)).filter((n) => n.type === "mention")).toHaveLength(1);
   });
 });
+
+describe("watching an ad for tokens (prototype)", { timeout: 30000 }, () => {
+  it("gives 10 tokens once a day", async () => {
+    const nora = await newPlayer("Nora");
+    const before = await tokensOf(nora.uid);
+    expect(await callFunction("watchAd", nora.token, {})).toEqual({ result: { granted: 10 } });
+    expect(await tokensOf(nora.uid)).toBe(before + 10);
+    expect(await callFunction("watchAd", nora.token, {})).toEqual({ error: "You already watched one today. Come back tomorrow" });
+    expect(await tokensOf(nora.uid)).toBe(before + 10);
+  });
+
+  it("isn't capped at 200", async () => {
+    const nora = await newPlayer("Nora");
+    await fetch(`${FIRESTORE}/users/${nora.uid}?updateMask.fieldPaths=tokens`, {
+      method: "PATCH",
+      headers: ADMIN,
+      body: JSON.stringify({ fields: { tokens: { integerValue: "250" } } }),
+    });
+    expect(await callFunction("watchAd", nora.token, {})).toEqual({ result: { granted: 10 } });
+    expect(await tokensOf(nora.uid)).toBe(260);
+  });
+
+  it("needs you signed in", async () => {
+    expect(await callFunction("watchAd", null, {})).toEqual({ error: "Sign in first" });
+  });
+});

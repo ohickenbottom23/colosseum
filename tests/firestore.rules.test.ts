@@ -111,6 +111,9 @@ describe("users", () => {
 
   it("you can't get into an arena by adding it to your own list", async () => {
     await assertFails(updateDoc(doc(as("maya"), "users/maya"), { arenaIds: arrayUnion("roommates") }));
+    // the daily tokens and the ad tokens only come through Cloud Functions
+    await assertFails(updateDoc(doc(as("maya"), "users/maya"), { lastGrantDate: "2000-01-01" }));
+    await assertFails(updateDoc(doc(as("maya"), "users/maya"), { lastAdDate: "2000-01-01", tokens: 60 }));
   });
 
   it("you can't make your own player record", async () => {

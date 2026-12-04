@@ -11,6 +11,9 @@ export const CROWD_MIN = 0.2; // even agreeing with everyone pays a little
 export const START_TOKENS = 50; // what a brand new player gets
 export const DAILY_TOKENS = 50;
 export const TOKEN_CAP = 200; // daily grant won't push you past this
+// watching an ad (a prototype for now, no real ads): +10 tokens once a day, not capped at 200
+export const AD_TOKENS = 10;
+export const AD_SECONDS = 15; // how long the placeholder "ad" runs before you can collect
 
 // "a day" is in the player's own timezone. Central time if we can't tell
 export const DEFAULT_TIME_ZONE = "America/Chicago";
