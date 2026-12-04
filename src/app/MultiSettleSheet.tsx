@@ -4,14 +4,14 @@ import { useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "@/firebase";
 import { errorText, settleSummary } from "@/format";
-import { sideName } from "@/lib/kinds";
+import { PUSH, sideName } from "@/lib/kinds";
 import { Arena, Position, Prediction, Side } from "@/lib/types";
 import BottomSheet from "./ui/BottomSheet";
 import Avatar, { Face } from "./ui/Avatar";
 import { optionFace } from "./ui/OptionBars";
 
-// settling a multiple choice call: pick which option happened, or "It didn't happen", which
-// refunds everyone. then the usual confirm step saying what it does to tokens
+// settling a multiple choice call: pick which option happened, or Push (none of them did, or it
+// doesn't count), which refunds everyone. then the usual confirm step saying what it does to tokens
 export default function MultiSettleSheet({
   open,
   onClose,
@@ -33,7 +33,7 @@ export default function MultiSettleSheet({
   faceFor: (uid: string) => Face;
   early?: boolean; // before the deadline: settling closes picks right away
 }) {
-  const [choice, setChoice] = useState<Side | "none" | null>(null);
+  const [choice, setChoice] = useState<Side | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -51,7 +51,7 @@ export default function MultiSettleSheet({
     setSaving(false);
   }
 
-  const label = choice === "none" ? "It didn't happen" : sideName(call, choice);
+  const label = sideName(call, choice);
 
   return (
     <BottomSheet open={open} onClose={onClose} title="Settle your call">
@@ -71,9 +71,9 @@ export default function MultiSettleSheet({
                 </li>
               ))}
               <li className="settle-radio-none">
-                <button type="button" className={choice === "none" ? "settle-radio on" : "settle-radio"} onClick={() => setChoice("none")}>
+                <button type="button" className={choice === PUSH ? "settle-radio on" : "settle-radio"} onClick={() => setChoice(PUSH)}>
                   <span className="radio" aria-hidden="true" />
-                  <span>It didn&apos;t happen (refund everyone)</span>
+                  <span>Push (none of them, refund everyone)</span>
                 </button>
               </li>
             </ul>
@@ -88,7 +88,7 @@ export default function MultiSettleSheet({
             <p className="settle-confirm">
               <strong>{early ? "Settle early" : "Settle"} as {label}?</strong>{" "}
               {early && "Picks close now, so nobody else can pick a side. "}
-              {choice === "none" ? "Everyone gets their tokens back, and nobody's Glory moves." : settleSummary(call, positions, choice!, myUid, nameOf)}
+              {settleSummary(call, positions, choice!, myUid, nameOf)}
             </p>
             <button type="button" className="card-button" onClick={settle} disabled={saving}>
               {saving ? "Settling..." : `Settle as ${label}`}

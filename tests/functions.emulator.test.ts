@@ -1167,15 +1167,17 @@ describe("multiple choice calls", { timeout: 60000 }, () => {
     expect((await readDoc(`predictions/${callId}/positions/${ctx.jake.uid}`)).fields.onSelf.booleanValue).toBe(true);
   });
 
-  it("It didn't happen refunds everyone and gives the free Plus call back", async () => {
-    const ctx = await setUp();
-    const callId = (await multiChoice(ctx)).result.id;
-    await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "b", stake: 5 });
-    await setDeadline(callId, Date.now() - 1000);
-    expect(await callFunction("resolveCall", ctx.maya.token, { predictionId: callId, outcome: "none" })).toEqual({ result: { status: "void" } });
-    expect((await readDoc(`predictions/${callId}`)).fields.voidReason.stringValue).toBe("didnt_happen");
-    expect(await tokensOf(ctx.jake.uid)).toBe(50);
-    expect(await userField(ctx.maya.uid, "freePlusCall")).toBe("unused");
+  it("Push refunds everyone and gives the free Plus call back (and the old \"none\" still works)", async () => {
+    for (const outcome of ["push", "none"]) {
+      const ctx = await setUp();
+      const callId = (await multiChoice(ctx)).result.id;
+      await callFunction("takeSide", ctx.jake.token, { predictionId: callId, side: "b", stake: 5 });
+      await setDeadline(callId, Date.now() - 1000);
+      expect(await callFunction("resolveCall", ctx.maya.token, { predictionId: callId, outcome })).toEqual({ result: { status: "resolved" } });
+      expect((await readDoc(`predictions/${callId}`)).fields.outcome.stringValue).toBe("push");
+      expect(await tokensOf(ctx.jake.uid)).toBe(50);
+      expect(await userField(ctx.maya.uid, "freePlusCall")).toBe("unused");
+    }
   });
 
   it("a dispute names the option, and a vote can overturn it to that option", async () => {
@@ -1327,5 +1329,64 @@ describe("settling early", { timeout: 30000 }, () => {
     await setDeadline(callId, Date.now() - 60 * 1000);
     await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "yes" });
     expect((await readDoc(`predictions/${callId}`)).fields.settledEarly).toBeUndefined();
+  });
+});
+
+describe("push", { timeout: 60000 }, () => {
+  it("nobody wins or loses: stakes back, no Glory or record change, and the chat says it was a push", async () => {
+    const ctx = await setUp(); // maya backs YES with 10
+    await callFunction("takeSide", ctx.jake.token, { predictionId: ctx.callId, side: "no", stake: 10 });
+    const before = await userStats(ctx.jake.uid);
+    expect(await callFunction("resolveCall", ctx.maya.token, { predictionId: ctx.callId, outcome: "push" })).toEqual({ result: { status: "resolved" } });
+
+    const call = (await readDoc(`predictions/${ctx.callId}`)).fields;
+    expect(call.outcome.stringValue).toBe("push");
+    expect(await tokensOf(ctx.maya.uid)).toBe(50);
+    expect(await tokensOf(ctx.jake.uid)).toBe(50);
+    const after = await userStats(ctx.jake.uid);
+    expect(after.glory).toBe(before.glory);
+    expect(after.calls).toBe(before.calls);
+    expect(after.rankTier).toBe(before.rankTier);
+    const pick = (await readDoc(`predictions/${ctx.callId}/positions/${ctx.jake.uid}`)).fields;
+    expect(pick.rankResult).toBeUndefined();
+
+    const card = (await listDocs(`arenas/${ctx.arenaId}/messages`)).find((m) => m.kind === "settled" && m.callId === ctx.callId)!;
+    expect(card.outcome).toBe("push");
+    expect((await listDocs(`users/${ctx.jake.uid}/notifications`)).map((n) => n.text)).toContain("Push: It snows this weekend · your tokens are back");
+  });
+
+  it("a push can be disputed, and the vote can change it to the side the disputer names", async () => {
+    const ctx = await setUp();
+    const sam = await newPlayer("Sam");
+    await callFunction("joinArena", sam.token, { code: ctx.inviteCode });
+    await callFunction("takeSide", ctx.jake.token, { predictionId: ctx.callId, side: "no", stake: 10 });
+    await callFunction("resolveCall", ctx.maya.token, { predictionId: ctx.callId, outcome: "push" });
+    const jakeBefore = await userStats(ctx.jake.uid);
+
+    expect(await callFunction("disputeCall", ctx.jake.token, { predictionId: ctx.callId })).toEqual({ error: "Pick what really happened" });
+    expect(await callFunction("disputeCall", ctx.jake.token, { predictionId: ctx.callId, side: "no" })).toEqual({ result: { status: "disputed" } });
+    expect(await callFunction("voteOnDispute", sam.token, { predictionId: ctx.callId, side: "no" })).toEqual({ result: { status: "finished" } });
+
+    const call = (await readDoc(`predictions/${ctx.callId}`)).fields;
+    expect(call.outcome.stringValue).toBe("no");
+    expect(call.disputeResult.stringValue).toBe("flipped");
+    // like settling it NO in the first place: jake takes maya's 10, and wins 50 x 1.2 x 0.2 = 12 Glory
+    expect(await tokensOf(ctx.jake.uid)).toBe(60);
+    expect(await tokensOf(ctx.maya.uid)).toBe(40);
+    const jakeAfter = await userStats(ctx.jake.uid);
+    expect(jakeAfter.glory).toBeCloseTo(jakeBefore.glory + 12, 5);
+    expect(jakeAfter.calls).toBe(jakeBefore.calls + 1);
+    expect(jakeAfter.wins).toBe(jakeBefore.wins + 1);
+    expect(await userField(ctx.maya.uid, "overruled")).toBe(1);
+  });
+
+  it("a push the vote keeps stays a push", async () => {
+    const ctx = await setUp();
+    await callFunction("takeSide", ctx.jake.token, { predictionId: ctx.callId, side: "no", stake: 10 });
+    await callFunction("resolveCall", ctx.maya.token, { predictionId: ctx.callId, outcome: "push" });
+    // just the two of them: 1 to 1 is a tie, which keeps the creator's result
+    expect(await callFunction("disputeCall", ctx.jake.token, { predictionId: ctx.callId, side: "no" })).toEqual({ result: { status: "finished" } });
+    expect((await readDoc(`predictions/${ctx.callId}`)).fields.outcome.stringValue).toBe("push");
+    expect(await tokensOf(ctx.jake.uid)).toBe(50);
   });
 });

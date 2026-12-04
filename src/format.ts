@@ -1,6 +1,6 @@
 import { hasNoTakers, settle } from "./lib/resolve";
 import { Position, Prediction, Side } from "./lib/types";
-import { sideName } from "./lib/kinds";
+import { PUSH, sideName } from "./lib/kinds";
 
 // short times for one-line info: "45m", "13h", "3d". rounds down, and never less than 1m
 export function shortTime(ms: number): string {
@@ -133,6 +133,7 @@ export function dayAndClock(time: number, now: number): string {
 // "Riley loses 10 tokens, you get +5 tokens." people with nothing on it are left out
 export function settleSummary(call: Prediction, positions: Position[], outcome: Side, myUid: string, nameOf: (uid: string) => string): string {
   if (hasNoTakers(call, positions)) return "Nobody else picked a side, so it won't count. No tokens won or lost.";
+  if (outcome === PUSH) return "Nobody wins or loses. Everyone gets their tokens back, and nobody's Glory moves.";
 
   const tokens = (n: number) => `${n} ${n === 1 ? "token" : "tokens"}`;
   const payouts = settle(positions, outcome)

@@ -18,6 +18,13 @@ export interface CallOption {
 }
 
 export const OPTION_IDS = ["a", "b", "c", "d"];
+
+// a push: nobody wins or loses. everyone gets their tokens back and nobody's Glory moves.
+// it's saved as the call's outcome, on any kind of call
+export const PUSH = "push";
+export function isPush(side: Side | null | undefined): boolean {
+  return side === PUSH;
+}
 // each option's color on bars and pills. the first two match YES and NO
 export const OPTION_COLORS = ["#5B8FC7", "#F2A65A", "#3D6B35", "#8C6A2E"];
 
@@ -45,6 +52,7 @@ export function optionOf(call: KindFields, side: Side): CallOption | null {
 // what a side is called: "YES", "OVER", or an option's label ("Ben")
 export function sideName(call: KindFields, side: Side | null | undefined): string {
   if (!side) return "";
+  if (side === PUSH) return "PUSH";
   const kind = kindOf(call);
   if (kind === "multi") return optionOf(call, side)?.label ?? "?";
   if (kind === "overUnder") return side === "yes" ? "OVER" : "UNDER";
@@ -59,6 +67,7 @@ export function sideHint(call: KindFields, side: Side): string | null {
 
 // a side's color: YES/OVER blue, NO/UNDER orange, options by their spot in the list
 export function sideColor(call: KindFields, side: Side): string {
+  if (side === PUSH) return "#D9CEC2"; // a quiet gray, it isn't anyone's side
   if (kindOf(call) === "multi") {
     const i = (call.options ?? []).findIndex((o) => o.id === side);
     return OPTION_COLORS[Math.max(i, 0) % OPTION_COLORS.length];
@@ -68,6 +77,7 @@ export function sideColor(call: KindFields, side: Side): string {
 
 // the settle buttons: "It happened" / "It didn't", or "It went over" / "It went under"
 export function settleLabel(call: KindFields, side: Side): string {
+  if (side === PUSH) return "Push";
   const kind = kindOf(call);
   if (kind === "overUnder") return side === "yes" ? "It went over" : "It went under";
   if (kind === "multi") return sideName(call, side);

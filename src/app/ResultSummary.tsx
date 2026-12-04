@@ -43,8 +43,16 @@ export default function ResultSummary({
       <p className="label result-summary-label">
         {call.status === "disputed" ? "Disputed" : "Settled"} · <SidePill call={call} side={call.outcome} />
       </p>
-      {/* the same headline as the result screen, or just the result if you weren't in it */}
-      <h3>{!mine ? `Settled · ${sideName(call, call.outcome)}` : won ? "Called it." : "Not this time."}</h3>
+      {/* the same headline as the result screen, or just the result if you weren't in it.
+          a push has no winners or losers */}
+      {call.outcome === "push" ? (
+        <>
+          <h3>Push.</h3>
+          <p className="result-summary-mine">Nobody won or lost. Everyone got their tokens back, and nobody&apos;s Glory moved.</p>
+        </>
+      ) : (
+        <h3>{!mine ? `Settled · ${sideName(call, call.outcome)}` : won ? "Called it." : "Not this time."}</h3>
+      )}
 
       {/* a pick on yourself only ever moves tokens */}
       {gloryChange !== null && mine?.onSelf && (
@@ -66,12 +74,14 @@ export default function ResultSummary({
         </p>
       )}
 
+      {call.outcome !== "push" && (
       <div className="result-who small">
         <AvatarStack faces={right.map((p) => faceFor(p.uid))} size={26} max={4} ring="var(--cream)" link />
         <strong className="win">Called it</strong>
         <span className="result-names">{right.length ? <PickNames picks={right} myUid={myUid} nameOf={nameOf} /> : "Nobody"}</span>
       </div>
-      {wrong.length > 0 && (
+      )}
+      {call.outcome !== "push" && wrong.length > 0 && (
         <div className="result-who small">
           <AvatarStack faces={wrong.map((p) => faceFor(p.uid))} size={26} max={4} ring="var(--cream)" link />
           <strong className="loss">Missed</strong>

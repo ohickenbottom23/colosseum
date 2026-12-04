@@ -53,6 +53,7 @@ export default function SplitRing({
   // what goes on the right of each legend row
   function right(side: Side, count: number, total: number): { text: string; className: string } {
     if (state === "settled") {
+      if (outcome === "push") return { text: "Push", className: "" };
       return outcome === side ? { text: "Called it", className: "win" } : { text: "Missed", className: "loss" };
     }
     if (count === 0) return state === "open" ? { text: "be first", className: "be-first" } : { text: "—", className: "" };

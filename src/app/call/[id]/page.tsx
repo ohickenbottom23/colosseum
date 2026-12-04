@@ -23,7 +23,7 @@ import { SideFaces, subjectFace } from "../../CallCard";
 import { useAuthUser, usePlayer, usePlayers } from "@/hooks";
 import { callInviteUrl, callText, dayAndClock, formatGlory, resultLine, settleSummary, statusLine, timeLeft, voidReasonText, errorText } from "@/format";
 import { canDelete, canResolve, canTakeSide, isAbout, isEarly, picksCloseAt, previewIfRight } from "@/lib/resolve";
-import { isPlusKind, kindOf, settleLabel, sideHint, sideName, sidesOf } from "@/lib/kinds";
+import { isPlusKind, kindOf, PUSH, settleLabel, sideHint, sideName, sidesOf } from "@/lib/kinds";
 import SidePill from "../../ui/SidePill";
 import { choiceClass, choiceStyle } from "../../ChatCards";
 import { DAILY_TOKENS, RESOLVE_WINDOW_MS } from "@/lib/constants";
@@ -396,13 +396,19 @@ export default function CallPage() {
                 />
               </>
             ) : !outcome ? (
-              <div className="settle-buttons">
-                {sidesOf(call).map((s) => (
-                  <button key={s} type="button" className={choiceClass(call, s)} style={choiceStyle(call, s)} onClick={() => setOutcome(s)}>
-                    {settleLabel(call, s)}
-                  </button>
-                ))}
-              </div>
+              <>
+                <div className="settle-buttons">
+                  {sidesOf(call).map((s) => (
+                    <button key={s} type="button" className={choiceClass(call, s)} style={choiceStyle(call, s)} onClick={() => setOutcome(s)}>
+                      {settleLabel(call, s)}
+                    </button>
+                  ))}
+                </div>
+                {/* nobody wins or loses: everyone's tokens back */}
+                <button type="button" className="secondary push-button" onClick={() => setOutcome(PUSH)}>
+                  Push (refund everyone)
+                </button>
+              </>
             ) : (
               <>
                 {/* nothing is saved until they confirm, and it says exactly what it'll do */}

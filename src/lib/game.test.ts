@@ -38,7 +38,7 @@ import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAf
 import { playerAfter } from "./resolve";
 import { buildPreview } from "./previews";
 import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText } from "./record";
-import { errorText, resultLine, shortTime, statusLine } from "../format";
+import { errorText, resultLine, settleSummary, shortTime, statusLine } from "../format";
 import { tierForGlory, rankName, rankNumeral, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
 // little helpers so tests are shorter
@@ -866,6 +866,45 @@ describe("indexes", () => {
   });
 });
 
+describe("push", () => {
+  it("is called PUSH on any kind of call", () => {
+    expect(sideName({}, PUSH)).toBe("PUSH");
+    expect(sideName({ kind: "multi", options: [{ id: "a", uid: null, label: "Ben" }] }, PUSH)).toBe("PUSH");
+    expect(settleLabel({ kind: "overUnder", number: 4.5 }, PUSH)).toBe("Push");
+  });
+
+  it("the confirm step says nobody wins or loses", () => {
+    const call = makePrediction();
+    const positions = [pos("maya", "yes", 10), pos("jake", "no", 20)];
+    expect(settleSummary(call, positions, PUSH, "maya", (u) => u)).toBe("Nobody wins or loses. Everyone gets their tokens back, and nobody's Glory moves.");
+  });
+
+  it("a push is disputed by naming the side that really won, on any kind", () => {
+    const pushed = makePrediction({ status: "resolved", outcome: PUSH });
+    expect(disputeSideFor(pushed, "no")).toBe("no");
+    expect(disputeSideFor(pushed, "yes")).toBe("yes");
+    expect(disputeSideFor(pushed, undefined)).toBeNull();
+    expect(disputeSideFor(pushed, "maybe")).toBeNull();
+    expect(openingVotes(pushed, "jake", "no")).toEqual({ maya: PUSH, jake: "no" });
+    expect(flippedSide({ ...pushed, disputeSide: "no" })).toBe("no");
+  });
+
+  it("a vote that changes a push ends everyone where settling it that way would have", () => {
+    const positions = [pos("maya", "yes", 10), pos("jake", "no", 20), pos("sam", "no", 10)];
+    const start = makeUser({ glory: 120, tokens: 30, wins: 1, calls: 3, rankTier: 1, onTheLine: false });
+    const refunds = refundAll(positions);
+    const asNo = settle(positions, "no");
+    for (const uid of ["maya", "jake", "sam"]) {
+      const refund = refunds.find((p) => p.uid === uid)!;
+      const afterPush = playerAfter(start, refund, false); // the push: tokens back, nothing else
+      const redone = redoResult(afterPush.player, { result: refund, rankResult: null }, asNo.find((p) => p.uid === uid)!);
+      const straight = playerAfter(start, asNo.find((p) => p.uid === uid)!, true);
+      expect(redone.player).toEqual(straight.player);
+      expect(redone.rankResult).toEqual(straight.rankResult);
+    }
+  });
+});
+
 describe("default arena", () => {
   const dorm = { id: "dorm", memberIds: ["maya", "jake", "sam"], lastCallAt: 100 };
   const team = { id: "team", memberIds: ["maya", "nora"], lastCallAt: 500 };
@@ -1468,7 +1507,7 @@ describe("Plus and the free Plus call", () => {
 });
 
 // ---------- over/under calls ----------
-import { buildOptions, isHalfNumber, kindOf, settleLabel, sideHint, sideName, sidesOf, stepNumber, validateKind } from "./kinds";
+import { buildOptions, isHalfNumber, kindOf, PUSH, settleLabel, sideHint, sideName, sidesOf, stepNumber, validateKind } from "./kinds";
 import { disputeSideFor, flippedSide, isValidVote } from "./disputes";
 import { isAbout } from "./resolve";
 

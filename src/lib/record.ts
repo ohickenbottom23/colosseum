@@ -42,6 +42,11 @@ const glory = (n: number) => `${n >= 0 ? "+" : "−"}${Math.round(Math.abs(n) * 
 const tokens = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)} ${Math.abs(n) === 1 ? "token" : "tokens"}`;
 
 // "Called it: Riley sleeps through his 9am · +30 Glory, +20 tokens"
+// "Push: Riley sleeps through his 9am · your tokens are back"
+export function pushText(callText: string): string {
+  return `Push: ${callText} · your tokens are back`;
+}
+
 export function settledText(callText: string, payout: Pick<Payout, "won" | "tokenChange" | "onSelf">, stake: number, gloryMoved: number): string {
   const how = payout.won ? "Called it" : "Missed";
   const profit = payout.tokenChange - stake;
@@ -69,6 +74,7 @@ export function freeCallBackText(reason: string): string {
     subject_killed: "The person it was about took it down.",
     member_left: "Someone it depended on left the arena.",
     didnt_happen: "It didn't happen, so it didn't count.",
+    push: "It was a push, so it didn't count.",
   };
   return `Your free Plus call is back. ${why[reason] ?? "Your call didn't count."}`;
 }

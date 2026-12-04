@@ -2,7 +2,7 @@ import { Payout, Position, Prediction, RankResult, Side } from "./types";
 import { DISPUTE_WINDOW_MS, VOTE_WINDOW_MS } from "./constants";
 import { applyGlory } from "./glory";
 import { Player, playerAfter, settle } from "./resolve";
-import { kindOf, otherSide, sidesOf } from "./kinds";
+import { isPush, kindOf, otherSide, sidesOf } from "./kinds";
 
 // anyone who picked a side can dispute a settled call, for 24 hours after it's settled.
 // a call only gets one dispute
@@ -16,8 +16,10 @@ export function canDispute(call: Prediction, uid: string, pickedASide: boolean, 
 }
 
 // what the disputer says really happened. on yes/no and over/under it's always the other side.
-// on multiple choice they pick which option (it has to be a real option, and not the result)
+// on multiple choice they pick which option (it has to be a real option, and not the result).
+// a push can be disputed too: they pick the side they say really won, on any kind of call
 export function disputeSideFor(call: Prediction, picked?: unknown): Side | null {
+  if (isPush(call.outcome)) return typeof picked === "string" && sidesOf(call).includes(picked) ? picked : null;
   if (kindOf(call) !== "multi") return otherSide(call.outcome as Side);
   if (typeof picked !== "string" || picked === call.outcome || !sidesOf(call).includes(picked)) return null;
   return picked;
@@ -75,12 +77,18 @@ export function payoutsAfterFlip(positions: Position[], call: Prediction): Payou
   return settle(positions, flippedSide(call));
 }
 
-// take back what the first result did to someone, then apply the flipped one
+// take back what the first result did to someone, then apply the flipped one.
+// a push has no rankResult (it was a refund, it never counted), so only its tokens come back out
 export function redoResult(
   user: Player,
-  old: { result: Payout; rankResult: RankResult },
+  old: { result: Payout; rankResult: RankResult | null | undefined },
   newPayout: Payout
 ): { player: Player; rankResult: RankResult } {
+  if (!old.rankResult) {
+    const redone = playerAfter({ ...user, tokens: user.tokens - old.result.tokenChange }, newPayout, true);
+    return { player: { ...redone.player, tokens: Math.max(0, redone.player.tokens) }, rankResult: redone.rankResult! };
+  }
+
   // glory goes back by what really moved
   const gloryMoved = old.rankResult.gloryAfter - old.rankResult.gloryBefore;
   // rank goes back too, unless something else has moved it since

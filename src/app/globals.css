@@ -1340,6 +1340,13 @@ h1.not-this-time {
   background: var(--no);
 }
 
+/* a push isn't anyone's side, so it's a quiet gray */
+.side-pill.push,
+button.card-choice.push {
+  background: #d9cec2;
+  color: var(--ink);
+}
+
 .result-card {
   padding: 18px;
 }
@@ -4592,4 +4599,18 @@ button.collect-button {
 /* the creator's Settle early button on an open call */
 button.settle-early {
   margin: 8px 0 16px;
+}
+
+/* Push (refund everyone) under the settle buttons */
+button.push-button {
+  margin-top: 10px;
+}
+
+button.push-link {
+  margin-top: 8px;
+}
+
+.settled-push {
+  font-size: 14px;
+  color: var(--muted);
 }

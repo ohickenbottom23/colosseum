@@ -112,6 +112,9 @@ export function SettledCard({ message, myUid, nameOf }: { message: ChatMessage; 
       <p className="chat-card-status">
         {message.byVote ? "Changed by a vote" : `Settled ${call?.settledEarly ? "early " : ""}by ${who(message.uid)}`}
       </p>
+      {message.outcome === "push" ? (
+        <p className="settled-push">It was a push. Everyone got their tokens back, and nobody&apos;s Glory moved.</p>
+      ) : (
       <ul className="settled-lines">
         {(message.results ?? []).map((r) => (
           <li key={r.uid} className={r.won ? "win" : "loss"}>
@@ -121,6 +124,7 @@ export function SettledCard({ message, myUid, nameOf }: { message: ChatMessage; 
           </li>
         ))}
       </ul>
+      )}
     </div>
   );
 }

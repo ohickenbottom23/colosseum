@@ -1,5 +1,5 @@
 import { formatMultiplier, sideMultiplier } from "@/lib/ranks";
-import { CallOption, sideColor } from "@/lib/kinds";
+import { CallOption, isPush, sideColor } from "@/lib/kinds";
 import { Position, Prediction, Side } from "@/lib/types";
 import Avatar, { Face } from "./Avatar";
 
@@ -44,7 +44,8 @@ export default function OptionBars({
         const share = pot > 0 ? total / pot : 0;
 
         let right = { text: "—", className: "" };
-        if (state === "settled") right = call.outcome === o.id ? { text: "Called it", className: "win" } : { text: "Missed", className: "loss" };
+        if (state === "settled" && isPush(call.outcome)) right = { text: "Push", className: "" };
+        else if (state === "settled") right = call.outcome === o.id ? { text: "Called it", className: "win" } : { text: "Missed", className: "loss" };
         else if (on.length === 0 && !mine) right = state === "open" ? { text: "be first", className: "be-first" } : right;
         else {
           // with a stake typed in, each option's return counts it, as if you picked that one

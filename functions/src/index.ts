@@ -10,7 +10,7 @@ import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankRes
 import { tierForGlory } from "../../src/lib/ranks";
 import { applyGlory } from "../../src/lib/glory";
 import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, canRenameArena, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
-import { freeCallBackText, gearUnlockedText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory } from "../../src/lib/record";
+import { freeCallBackText, gearUnlockedText, pushText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory } from "../../src/lib/record";
 import {
   canDelete,
   canResolve,
@@ -31,7 +31,7 @@ import { isValidTimeZone, localDate, pickTimeZone, tokensToCollect } from "../..
 import { Gif, GiphyItem, gifFromGiphy, validateGifSearch } from "../../src/lib/gifs";
 import { AvatarLook, checkAvatar, cleanAvatar, gearForTier, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
 import { freeCallComesBack, plusCallAccess, referrerFor } from "../../src/lib/plus";
-import { buildOptions, isPlusKind, NewOption, sidesOf, validateKind } from "../../src/lib/kinds";
+import { buildOptions, isPlusKind, isPush, NewOption, PUSH, sidesOf, validateKind } from "../../src/lib/kinds";
 import { copyTimes, nextPostAt, repeatStops, WEEK_MS } from "../../src/lib/repeats";
 
 initializeApp();
@@ -617,16 +617,19 @@ function finishCall(
   callUpdate: Partial<Prediction>,
   missedResolve = false
 ) {
+  // a push is a refund that still goes in the bell and the chat
+  const push = isPush(callUpdate.outcome);
   // build each player's update first so nobody's record gets written twice
   const updates = new Map<string, Record<string, number | boolean | string>>();
   for (const payout of payouts) {
     const user = call.users.get(payout.uid);
     if (!user) continue;
-    // a settled call can move your rank. voided ones (refunds) never do, so no rankResult
+    // a settled call can move your rank. voided ones and pushes (refunds) never do, so no rankResult
     const { player, rankResult } = playerAfter(user, payout, counted);
     tx.update(ref.collection("positions").doc(payout.uid), rankResult ? { result: payout, rankResult } : { result: payout });
     if (!counted || !rankResult) {
       updates.set(payout.uid, { ...player });
+      if (push) notify(tx, payout.uid, "settled", pushText(call.prediction.text), ref.id, Date.now());
       continue;
     }
 
@@ -642,7 +645,7 @@ function finishCall(
 
   // a call posted with someone's free Plus call that didn't count gives it back (unless they
   // just didn't settle it in time). only if it's still this call's, so it can't come back twice
-  const reason = callUpdate.voidReason;
+  const reason = callUpdate.voidReason ?? (push ? "push" : null);
   if (!counted && reason && freeCallComesBack(call.prediction, reason)) {
     const creatorId = call.prediction.creatorId;
     const creator = call.users.get(creatorId);
@@ -665,8 +668,9 @@ function finishCall(
   }
   tx.update(ref, { ...callUpdate, resolvedAt: Date.now() });
 
-  // a real settle (not a refund) goes in the arena's chat, with how it went for everyone
-  if (counted && callUpdate.outcome) {
+  // a real settle goes in the arena's chat, with how it went for everyone. so does a push
+  // (refunds from voiding post nothing)
+  if ((counted || push) && callUpdate.outcome) {
     postToChat(tx, call.prediction.arenaId, {
       kind: "settled",
       uid: call.prediction.creatorId,
@@ -725,17 +729,21 @@ export const resolveCall = onCall(callable, async (request) => {
     // so a takeSide running at the same time gets retried and turned down ("isn't open anymore")
     const early = isEarly(call.prediction, now) ? { settledEarly: true } : {};
 
-    // multiple choice: "none" means none of the options happened, so everyone gets refunded
-    if (call.prediction.kind === "multi" && outcome === "none") {
-      voidCall(tx, ref, call, "didnt_happen");
-      return "void";
-    }
-    if (!sidesOf(call.prediction).includes(outcome)) throw new HttpsError("invalid-argument", "Pick what happened");
+    // a push works on every kind of call. "none" is what multiple choice's old "It didn't happen" sent
+    const push = isPush(outcome) || (call.prediction.kind === "multi" && outcome === "none");
+    if (!push && !sidesOf(call.prediction).includes(outcome)) throw new HttpsError("invalid-argument", "Pick what happened");
 
     // nobody else joined, so there's nothing to settle
     if (hasNoTakers(call.prediction, call.positions)) {
       voidCall(tx, ref, call, "no_takers");
       return "void";
+    }
+
+    // a push: nobody wins or loses. everyone gets their stake back, no Glory or rank moves, and it
+    // doesn't count as a played call. it's settled (so it can be disputed) with "push" as the outcome
+    if (push) {
+      finishCall(tx, ref, call, refundAll(call.positions), false, { status: "resolved", outcome: PUSH, ...early });
+      return "resolved";
     }
 
     const payouts = settle(call.positions, outcome as Side);
@@ -810,10 +818,14 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
   for (const position of call.positions) {
     const user = call.users.get(position.uid);
     const payout = payouts.find((p) => p.uid === position.uid);
-    if (!user || !payout || !position.result || !position.rankResult) continue;
+    if (!user || !payout || !position.result) continue;
 
+    // from a push (no rankResult, it never counted) the new result is like settling it fresh
     const { player, rankResult } = redoResult(user, { result: position.result, rankResult: position.rankResult }, payout);
-    const stats = statsAfterFlip({ bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 }, position.result, payout, position.stake);
+    const oldStats = { bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 };
+    const stats = position.rankResult
+      ? statsAfterFlip(oldStats, position.result, payout, position.stake)
+      : statsAfter(oldStats, payout, position.stake);
     const fields = { ...player, ...stats, peakRank: peakRankAfter(user.peakRank, player.rankTier) };
     updates.set(position.uid, fields);
     const moved = rankResult.gloryAfter - rankResult.gloryBefore;

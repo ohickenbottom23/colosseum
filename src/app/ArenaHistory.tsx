@@ -36,6 +36,7 @@ export default function ArenaHistory({
     const whose = c.creatorId === myUid ? "Your call" : `${first(c.creatorId)}'s call`;
     if (c.status === "void") return `${whose} · Didn't count`;
     if (c.status === "open") return `${whose} · ${statusLine(c, picksCloseAt(c), now, nameOf(c.creatorId))}`;
+    if (c.outcome === "push") return `${whose} · Push · Everyone got their tokens back`;
     const right = (positionsByCall[c.id] ?? []).filter((p) => p.side === c.outcome).map((p) => first(p.uid));
     const who = right.length ? `${joinNames(right)} called it` : "Nobody called it";
     return `${whose} · ${sideName(c, c.outcome)} · ${who}`;
