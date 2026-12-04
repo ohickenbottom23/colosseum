@@ -181,7 +181,7 @@ describe("public previews of shared calls", { timeout: 60000 }, () => {
     await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 5 });
     const preview = await waitFor(() => previewOf(callId), (p) => !!p && facesOn(p, "no").length === 1);
 
-    expect(fieldNames(preview)).toEqual(["arenaName", "closesAt", "no", "reactions", "subject", "subjectLabel", "text", "yes"]);
+    expect(fieldNames(preview)).toEqual(["arenaName", "closesAt", "deadline", "no", "reactions", "subject", "subjectLabel", "text", "yes"]);
     expect(preview.fields.arenaName.stringValue).toBe("Third Floor");
     expect(preview.fields.text.stringValue).toBe("It snows this weekend");
     expect(facesOn(preview, "yes")).toEqual(["Maya"]);

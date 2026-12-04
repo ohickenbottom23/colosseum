@@ -23,6 +23,10 @@ env:
   - variable: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
     value: colosseum-758d1.firebasestorage.app
     availability: [BUILD, RUNTIME]
+  # the site's address, for link previews (the cards iMessage and Discord show for a call link)
+  - variable: NEXT_PUBLIC_SITE_URL
+    value: https://colosseum--colosseum-758d1.us-central1.hosted.app
+    availability: [BUILD, RUNTIME]
   - variable: NEXT_PUBLIC_USE_EMULATORS
     value: "false"
     availability: [BUILD, RUNTIME]

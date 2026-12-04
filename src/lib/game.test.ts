@@ -36,7 +36,7 @@ import { REACTIONS, isReactionType, reactionId, reactionChips } from "./reaction
 import { validateMessage, dayLabel, joinNames, memberLine, mentionQuery, mentionMatches, insertMention, mentionsIn, validMentions, splitMentions, mentionText } from "./chat";
 import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAfterFlip, redoResult } from "./disputes";
 import { playerAfter } from "./resolve";
-import { buildPreview } from "./previews";
+import { buildPreview, previewPot, previewSides, previewSummary, settlesLabel } from "./previews";
 import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText } from "./record";
 import { errorText, resultLine, settleSummary, shortTime, statusLine } from "../format";
 import { tierForGlory, rankName, rankNumeral, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
@@ -1122,10 +1122,41 @@ describe("public previews of shared calls", () => {
       subject: { uid: "owen", name: "Owen", avatar: OWEN_LOOK },
       subjectLabel: null,
       closesAt: 5 * DAY, // halfway, since this call was made before close times were a choice
+      deadline: 10 * DAY,
       yes: { faces: [{ uid: "maya", name: "Maya", avatar: null }], total: 10, multiplier: 1.5 },
       no: { faces: [{ uid: "jake", name: "Jake", avatar: null }], total: 5, multiplier: 3 },
       reactions: 3,
     });
+  });
+
+  it("the link card's line has who it's about, the sides, the pot, and when it settles", () => {
+    const preview = buildPreview(open, "Third Floor", positions, users, 3)!;
+    // deadline is day 10 after the epoch: Jan 11 1970 in UTC, still Jan 10 in Central time
+    expect(settlesLabel(10 * DAY)).toBe("Settles Sat, Jan 10");
+    expect(previewSides(preview)).toEqual([
+      { label: "YES", people: 1, total: 10 },
+      { label: "NO", people: 1, total: 5 },
+    ]);
+    expect(previewPot(preview)).toBe(15);
+    expect(previewSummary(preview)).toBe("About Owen · YES 1 · NO 1 · Pot 15 · Settles Sat, Jan 10");
+    // older previews without a deadline just leave it off
+    expect(previewSummary({ ...preview, deadline: undefined })).toBe("About Owen · YES 1 · NO 1 · Pot 15");
+  });
+
+  it("the link card names over/under and multiple choice sides their own way", () => {
+    const ou = buildPreview({ ...open, kind: "overUnder", number: 4.5 }, "Third Floor", positions, users, 0)!;
+    expect(previewSides(ou).map((s) => s.label)).toEqual(["OVER 4.5", "UNDER 4.5"]);
+    const multi = buildPreview(
+      { ...open, subjectId: null, kind: "multi", options: [{ id: "a", uid: null, label: "Ben" }, { id: "b", uid: null, label: "Sam" }] },
+      "Third Floor",
+      [pos("maya", "a", 10), pos("jake", "a", 5), pos("nora", "b", 20)],
+      users,
+      0
+    )!;
+    expect(previewSides(multi)).toEqual([
+      { label: "Ben", people: 2, total: 15 },
+      { label: "Sam", people: 1, total: 20 },
+    ]);
   });
 
   it("has the punishment when there is one", () => {

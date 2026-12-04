@@ -174,6 +174,7 @@ export interface PublicPreview {
   subject: PreviewFace | null; // the person it's about
   subjectLabel: string | null; // or the thing it's about, like "the weather"
   closesAt: number; // when picks close, so a closed call never says "be first"
+  deadline?: number; // when it settles, for the link preview card (missing on older previews)
   punishment?: string; // what the people who get it wrong have to do (Plus)
   yes: { faces: PreviewFace[]; total: number; multiplier: number | null }; // total = tokens on that side
   no: { faces: PreviewFace[]; total: number; multiplier: number | null };
