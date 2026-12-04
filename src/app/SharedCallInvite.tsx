@@ -40,7 +40,8 @@ export default function SharedCallInvite({
   return (
     <main className="invite">
       <Logo full />
-      <p className="arena-tag">{arenaName} arena</p>
+      {/* just the name: arenas are often named "... Arena" already */}
+      <p className="arena-tag">{arenaName}</p>
 
       {preview && (
         <>
