@@ -3,17 +3,18 @@ import { getFirestore, DocumentReference, FieldValue, Transaction } from "fireba
 import { randomBytes } from "crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { onDocumentWritten } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { defineSecret } from "firebase-functions/params";
-import { DEFAULT_TIME_ZONE, GIF_RATING, GIF_RESULTS, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
+import { AD_TOKENS, DEFAULT_TIME_ZONE, GIF_RATING, GIF_RESULTS, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
 import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
 import { tierForGlory } from "../../src/lib/ranks";
 import { applyGlory } from "../../src/lib/glory";
 import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, canRenameArena, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
-import { freeCallBackText, gearUnlockedText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory, tokensText } from "../../src/lib/record";
+import { freeCallBackText, gearUnlockedText, pushText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory } from "../../src/lib/record";
 import {
   canDelete,
   canResolve,
+  isEarly,
   deletePayouts,
   canTakeSide,
   hasNoTakers,
@@ -25,12 +26,13 @@ import {
 } from "../../src/lib/resolve";
 import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall } from "../../src/lib/calls";
 import { buildPreview } from "../../src/lib/previews";
+import { mentionText, validMentions } from "../../src/lib/chat";
 import { canDispute, canVote, disputeResult, disputeSideFor, flippedSide, isValidVote, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
-import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
+import { canWatchAd, isValidTimeZone, localDate, pickTimeZone, tokensToCollect } from "../../src/lib/tokens";
 import { Gif, GiphyItem, gifFromGiphy, validateGifSearch } from "../../src/lib/gifs";
 import { AvatarLook, checkAvatar, cleanAvatar, gearForTier, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
 import { freeCallComesBack, plusCallAccess, referrerFor } from "../../src/lib/plus";
-import { buildOptions, isPlusKind, NewOption, sidesOf, validateKind } from "../../src/lib/kinds";
+import { buildOptions, isPlusKind, isPush, NewOption, PUSH, sidesOf, validateKind } from "../../src/lib/kinds";
 import { copyTimes, nextPostAt, repeatStops, WEEK_MS } from "../../src/lib/repeats";
 
 initializeApp();
@@ -108,8 +110,8 @@ export const ensureUser = onCall(callable, async (request) => {
   const referrer = request.data?.referrer;
   const referrerRef = typeof referrer === "string" && referrer && !referrer.includes("/") ? db.doc(`users/${referrer}`) : null;
 
-  // transaction so two calls at once can't both create it or both get the grant
-  const granted = await db.runTransaction(async (tx) => {
+  // transaction so two calls at once can't both create it
+  await db.runTransaction(async (tx) => {
     const [snap, profileSnap, referrerSnap] = await Promise.all([tx.get(ref), tx.get(profileRef), referrerRef ? tx.get(referrerRef) : null]);
     const now = Date.now();
 
@@ -148,7 +150,7 @@ export const ensureUser = onCall(callable, async (request) => {
       // their public profile, and the first point on their Glory chart
       tx.set(profileRef, profileOf(user));
       tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
-      return 0;
+      return;
     }
 
     const user = snap.data() as User;
@@ -165,8 +167,8 @@ export const ensureUser = onCall(callable, async (request) => {
         .map((p) => ({ won: p.result!.won, tokenChange: p.result!.tokenChange, stake: p.stake, onSelf: p.onSelf }));
       stats = statsFromHistory(settled);
     }
+    // the timezone decides when their day starts for Collect (collectTokens)
     const tz = pickTimeZone(user.timeZone, fromPhone, user.timeZoneChangedAt ?? 0, now);
-    const today = localDate(now, tz.timeZone);
 
     const updates: Partial<User> = {};
     // players made before arenas or ranks existed don't have these yet
@@ -184,15 +186,6 @@ export const ensureUser = onCall(callable, async (request) => {
       updates.timeZoneChangedAt = now;
     }
 
-    // save today even if they're at the cap, so they can't spend down and claim again later today
-    let granted = 0;
-    if (user.lastGrantDate !== today) {
-      const tokens = dailyGrant(user.tokens, user.lastGrantDate, today);
-      granted = tokens - user.tokens;
-      updates.tokens = tokens;
-      updates.lastGrantDate = today;
-    }
-
     if (stats) Object.assign(updates, stats);
     if (Object.keys(updates).length > 0) tx.update(ref, updates);
 
@@ -203,8 +196,47 @@ export const ensureUser = onCall(callable, async (request) => {
     } else if (stats || updates.avatar) {
       tx.set(profileRef, profileOf({ ...user, ...updates }));
     }
-    if (granted > 0) notify(tx, uid, "tokens", tokensText(granted), null, now);
-    return granted;
+  });
+
+  return { ok: true };
+});
+
+// the daily tokens. they wait until the player taps Collect on home, once per day in their own
+// timezone (ensureUser keeps that up to date). 50, but only up to 200. missed days don't add up
+export const collectTokens = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const ref = db.doc(`users/${request.auth.uid}`);
+
+  const granted = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
+    const user = snap.data() as User;
+    const today = localDate(Date.now(), isValidTimeZone(user.timeZone) ? user.timeZone : DEFAULT_TIME_ZONE);
+    if (user.lastGrantDate === today) throw new HttpsError("failed-precondition", "You already collected today's tokens");
+    const amount = tokensToCollect(user.tokens, user.lastGrantDate, today);
+    if (amount <= 0) throw new HttpsError("failed-precondition", "You're at 200 tokens. Spend some, then collect today's");
+    tx.update(ref, { tokens: user.tokens + amount, lastGrantDate: today });
+    return amount;
+  });
+
+  return { granted };
+});
+
+// watched an ad: +10 tokens, once a day in their own timezone, not capped at 200.
+// THIS IS A PROTOTYPE: there are no real ads, the app just shows a placeholder for a few seconds.
+// there's nothing to check that an ad really played, which is why it's only once a day
+export const watchAd = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const ref = db.doc(`users/${request.auth.uid}`);
+
+  const granted = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
+    const user = snap.data() as User;
+    const today = localDate(Date.now(), isValidTimeZone(user.timeZone) ? user.timeZone : DEFAULT_TIME_ZONE);
+    if (!canWatchAd(user.lastAdDate, today)) throw new HttpsError("failed-precondition", "You already watched one today. Come back tomorrow");
+    tx.update(ref, { tokens: user.tokens + AD_TOKENS, lastAdDate: today });
+    return AD_TOKENS;
   });
 
   return { granted };
@@ -273,6 +305,7 @@ export const createCall = onCall(callable, async (request) => {
     subjectId: typeof data.subjectId === "string" && data.subjectId ? data.subjectId : null,
     subjectLabel: typeof data.subjectLabel === "string" && data.subjectLabel.trim() ? data.subjectLabel : null,
     deadline: typeof data.deadline === "number" ? data.deadline : NaN,
+    punishment: typeof data.punishment === "string" && data.punishment.trim() ? data.punishment.trim() : null,
   };
   const side = data.side;
   const stake = typeof data.stake === "number" ? data.stake : NaN;
@@ -354,6 +387,13 @@ export const createCall = onCall(callable, async (request) => {
       resolvedAt: null,
     };
     if (kind === "overUnder") prediction.number = number;
+    // picks on yourself win and lose Glory like anyone's, unless the creator ticked the box to turn it off
+    prediction.selfGlory = data.selfGlory !== false;
+    // Plus: a punishment for whoever gets it wrong (the free Plus call doesn't cover it)
+    if (call.punishment) {
+      if (!user.plusOwned) throw new HttpsError("permission-denied", "Punishments need Plus");
+      prediction.punishment = call.punishment;
+    }
     if (kind === "multi") prediction.options = buildOptions(newOptions, firstName);
     if (access === "free") prediction.usedFreePlusCall = true;
     // Plus: post a fresh copy every week. only for Plus owners, not the free Plus call
@@ -606,16 +646,19 @@ function finishCall(
   callUpdate: Partial<Prediction>,
   missedResolve = false
 ) {
+  // a push is a refund that still goes in the bell and the chat
+  const push = isPush(callUpdate.outcome);
   // build each player's update first so nobody's record gets written twice
   const updates = new Map<string, Record<string, number | boolean | string>>();
   for (const payout of payouts) {
     const user = call.users.get(payout.uid);
     if (!user) continue;
-    // a settled call can move your rank. voided ones (refunds) never do, so no rankResult
+    // a settled call can move your rank. voided ones and pushes (refunds) never do, so no rankResult
     const { player, rankResult } = playerAfter(user, payout, counted);
     tx.update(ref.collection("positions").doc(payout.uid), rankResult ? { result: payout, rankResult } : { result: payout });
     if (!counted || !rankResult) {
       updates.set(payout.uid, { ...player });
+      if (push) notify(tx, payout.uid, "settled", pushText(call.prediction.text), ref.id, Date.now());
       continue;
     }
 
@@ -631,7 +674,7 @@ function finishCall(
 
   // a call posted with someone's free Plus call that didn't count gives it back (unless they
   // just didn't settle it in time). only if it's still this call's, so it can't come back twice
-  const reason = callUpdate.voidReason;
+  const reason = callUpdate.voidReason ?? (push ? "push" : null);
   if (!counted && reason && freeCallComesBack(call.prediction, reason)) {
     const creatorId = call.prediction.creatorId;
     const creator = call.users.get(creatorId);
@@ -654,27 +697,28 @@ function finishCall(
   }
   tx.update(ref, { ...callUpdate, resolvedAt: Date.now() });
 
-  // a real settle (not a refund) goes in the arena's chat, with how it went for everyone
-  if (counted && callUpdate.outcome) {
+  // a real settle goes in the arena's chat, with how it went for everyone. so does a push
+  // (refunds from voiding post nothing)
+  if ((counted || push) && callUpdate.outcome) {
     postToChat(tx, call.prediction.arenaId, {
       kind: "settled",
       uid: call.prediction.creatorId,
       callId: ref.id,
       outcome: callUpdate.outcome,
       byVote: false,
-      results: settledLines(call.positions, payouts, call.users),
+      results: settledLines(payouts, call.users),
     });
   }
 }
 
 // one line per person on a settled card: did they call it, and how much their Glory moved
-function settledLines(positions: Position[], payouts: Payout[], users: Map<string, User>) {
+// onSelf here means tokens only (a pick on yourself with Glory turned off)
+function settledLines(payouts: Payout[], users: Map<string, User>) {
   return payouts.map((payout) => {
     const user = users.get(payout.uid);
-    const position = positions.find((p) => p.uid === payout.uid);
-    // what really moved (the Glory floor can make a loss smaller than the payout says)
+    // what really moved (rounded to one decimal, like everywhere else)
     const moved = user && !payout.onSelf ? applyGlory(user.glory, payout.gloryChange) - user.glory : 0;
-    return { uid: payout.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!position?.onSelf };
+    return { uid: payout.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!payout.onSelf };
   });
 }
 
@@ -707,15 +751,16 @@ export const resolveCall = onCall(callable, async (request) => {
     const call = await loadCall(tx, ref);
     if (!call) throw new HttpsError("not-found", "That call doesn't exist");
 
-    const problem = canResolve(call.prediction, uid, Date.now());
+    const now = Date.now();
+    const problem = canResolve(call.prediction, uid, now);
     if (problem) throw new HttpsError("failed-precondition", problem);
+    // settling before the deadline closes picks right away: this transaction changes the status,
+    // so a takeSide running at the same time gets retried and turned down ("isn't open anymore")
+    const early = isEarly(call.prediction, now) ? { settledEarly: true } : {};
 
-    // multiple choice: "none" means none of the options happened, so everyone gets refunded
-    if (call.prediction.kind === "multi" && outcome === "none") {
-      voidCall(tx, ref, call, "didnt_happen");
-      return "void";
-    }
-    if (!sidesOf(call.prediction).includes(outcome)) throw new HttpsError("invalid-argument", "Pick what happened");
+    // a push works on every kind of call. "none" is what multiple choice's old "It didn't happen" sent
+    const push = isPush(outcome) || (call.prediction.kind === "multi" && outcome === "none");
+    if (!push && !sidesOf(call.prediction).includes(outcome)) throw new HttpsError("invalid-argument", "Pick what happened");
 
     // nobody else joined, so there's nothing to settle
     if (hasNoTakers(call.prediction, call.positions)) {
@@ -723,8 +768,15 @@ export const resolveCall = onCall(callable, async (request) => {
       return "void";
     }
 
-    const payouts = settle(call.positions, outcome as Side);
-    finishCall(tx, ref, call, payouts, true, { status: "resolved", outcome: outcome as Side });
+    // a push: nobody wins or loses. everyone gets their stake back, no Glory or rank moves, and it
+    // doesn't count as a played call. it's settled (so it can be disputed) with "push" as the outcome
+    if (push) {
+      finishCall(tx, ref, call, refundAll(call.positions), false, { status: "resolved", outcome: PUSH, ...early });
+      return "resolved";
+    }
+
+    const payouts = settle(call.positions, outcome as Side, !!call.prediction.selfGlory);
+    finishCall(tx, ref, call, payouts, true, { status: "resolved", outcome: outcome as Side, ...early });
     return "resolved";
   });
 
@@ -795,10 +847,14 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
   for (const position of call.positions) {
     const user = call.users.get(position.uid);
     const payout = payouts.find((p) => p.uid === position.uid);
-    if (!user || !payout || !position.result || !position.rankResult) continue;
+    if (!user || !payout || !position.result) continue;
 
+    // from a push (no rankResult, it never counted) the new result is like settling it fresh
     const { player, rankResult } = redoResult(user, { result: position.result, rankResult: position.rankResult }, payout);
-    const stats = statsAfterFlip({ bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 }, position.result, payout, position.stake);
+    const oldStats = { bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 };
+    const stats = position.rankResult
+      ? statsAfterFlip(oldStats, position.result, payout, position.stake)
+      : statsAfter(oldStats, payout, position.stake);
     const fields = { ...player, ...stats, peakRank: peakRankAfter(user.peakRank, player.rankTier) };
     updates.set(position.uid, fields);
     const moved = rankResult.gloryAfter - rankResult.gloryBefore;
@@ -822,8 +878,8 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
     const payout = payouts.find((p) => p.uid === position.uid)!;
     const rank = updates.get(position.uid);
     const before = call.users.get(position.uid);
-    const moved = !position.onSelf && rank && before ? Number(rank.glory) - before.glory : 0;
-    return { uid: position.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!position.onSelf };
+    const moved = !payout.onSelf && rank && before ? Number(rank.glory) - before.glory : 0;
+    return { uid: position.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!payout.onSelf };
   });
   postToChat(tx, prediction.arenaId, { kind: "settled", uid: creatorId, callId: ref.id, outcome, byVote: true, results });
 }
@@ -946,6 +1002,8 @@ async function postRepeat(ref: DocumentReference): Promise<boolean> {
     };
     if (old.number !== undefined) copy.number = old.number;
     if (old.options) copy.options = old.options;
+    if (old.punishment) copy.punishment = old.punishment;
+    if (old.selfGlory !== undefined) copy.selfGlory = old.selfGlory;
     // the creator's pick on the copy is the same side or option, at 0 tokens
     const side = (pickSnap.data() as Position | undefined)?.side ?? sidesOf(old)[0];
     tx.set(copyRef, copy);
@@ -1093,6 +1151,35 @@ export const removeMember = onCall(callable, async (request) => {
   return { voided };
 });
 
+// ---------- @ mentions in chat ----------
+
+// someone sent a chat message that @mentions people: each of them gets a bell notice that opens
+// the arena's chat. only when a message is made (messages can't be edited, and deleting one does
+// nothing). the rules already checked the list, this checks it again against the arena.
+// the notice's id is the message's, so if this runs twice nobody gets it twice
+export const notifyMentions = onDocumentCreated("arenas/{arenaId}/messages/{messageId}", async (event) => {
+  const message = event.data?.data();
+  if (!message || message.kind !== "text" || !Array.isArray(message.mentions) || message.mentions.length === 0) return;
+  const { arenaId, messageId } = event.params;
+
+  const [arenaSnap, senderSnap] = await Promise.all([db.doc(`arenas/${arenaId}`).get(), db.doc(`users/${message.uid}`).get()]);
+  const arena = arenaSnap.data() as Arena | undefined;
+  if (!arena) return;
+  const sender = senderSnap.data() as User | undefined;
+  const targets = validMentions(message.mentions, arena.memberIds, message.uid);
+
+  const text = mentionText(sender?.displayName ?? "Someone", arena.name, message.text ?? "");
+  const at = Date.now();
+  await Promise.all(
+    targets.map((uid) =>
+      db
+        .doc(`users/${uid}/notifications/mention_${messageId}`)
+        .create({ type: "mention", text, callId: null, arenaId, at, read: false })
+        .catch(() => {}) // already there: this ran before
+    )
+  );
+});
+
 // ---------- GIFs in chat ----------
 
 // GIPHY's key lives in Secret Manager (firebase functions:secrets:set GIPHY_API_KEY),
@@ -1105,7 +1192,7 @@ const GIF_CACHE_MS = 10 * 60 * 1000;
 const gifCache = new Map<string, { at: number; gifs: Gif[] }>();
 
 // search GIPHY for the GIF picker. an empty search shows what's trending.
-// only for people in an arena, since that's the only place GIFs go
+// GIFs are Plus only, and only for people in an arena, since that's the only place GIFs go
 export const searchGifs = onCall({ ...callable, secrets: [giphyKey] }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
   const search = typeof request.data?.search === "string" ? request.data.search.trim().toLowerCase() : "";
@@ -1116,6 +1203,7 @@ export const searchGifs = onCall({ ...callable, secrets: [giphyKey] }, async (re
   if (((user.data()?.arenaIds as string[] | undefined) ?? []).length === 0) {
     throw new HttpsError("failed-precondition", "Join an arena first");
   }
+  if (user.data()?.plusOwned !== true) throw new HttpsError("permission-denied", "GIFs come with Plus");
 
   const cached = gifCache.get(search);
   if (cached && Date.now() - cached.at < GIF_CACHE_MS) return { gifs: cached.gifs };

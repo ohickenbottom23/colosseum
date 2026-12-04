@@ -1,4 +1,4 @@
-import { MAX_CALL_TEXT, MAX_LABEL, MIN_CLOSE_MS, MIN_DEADLINE_MS, MAX_DEADLINE_MS } from "./constants";
+import { MAX_CALL_TEXT, MAX_LABEL, MAX_PUNISHMENT, MIN_CLOSE_MS, MIN_DEADLINE_MS, MAX_DEADLINE_MS } from "./constants";
 import { canCreate } from "./resolve";
 import { CallKind } from "./kinds";
 
@@ -38,6 +38,7 @@ export interface NewCall {
   subjectId: string | null; // a player
   subjectLabel: string | null; // or something else, like "the weather"
   deadline: number;
+  punishment?: string | null; // Plus: what the people who get it wrong have to do. optional
 }
 
 // null means it's fine, otherwise the message to show.
@@ -54,6 +55,7 @@ export function validateNewCall(call: NewCall, creatorId: string, now: number, k
   if (hasPerson && hasLabel) return "Pick who or what it's about";
   if (!hasPerson && !hasLabel && kind !== "multi") return "Pick who or what it's about";
   if (label.length > MAX_LABEL) return `Keep the subject under ${MAX_LABEL} characters`;
+  if ((call.punishment ?? "").trim().length > MAX_PUNISHMENT) return `Keep the punishment under ${MAX_PUNISHMENT} characters`;
   if (!canCreate(creatorId, call.subjectId)) return "You can't make a call about yourself";
 
   if (!Number.isFinite(call.deadline)) return "Pick a deadline";

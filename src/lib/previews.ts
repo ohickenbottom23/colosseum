@@ -1,6 +1,7 @@
 import { Position, Prediction, PublicPreview, User } from "./types";
 import { sideMultiplier } from "./ranks";
 import { picksCloseAt } from "./resolve";
+import { DEFAULT_TIME_ZONE } from "./constants";
 
 // a person on the public preview: first name and avatar only. the uid is just there so someone
 // without a saved avatar gets the same stand-in they have in the app
@@ -41,10 +42,12 @@ export function buildPreview(
     subject: call.subjectId ? previewFace(call.subjectId, users) : null,
     subjectLabel: call.subjectId ? null : call.subjectLabel,
     closesAt: picksCloseAt(call),
+    deadline: call.deadline,
     yes: side("yes"),
     no: side("no"),
     reactions: reactionCount,
   };
+  if (call.punishment) preview.punishment = call.punishment;
   // over/under says OVER / UNDER with its number, multiple choice shows each option
   const kind = call.kind ?? "yesNo";
   if (kind === "overUnder") Object.assign(preview, { kind, number: call.number });
@@ -60,4 +63,35 @@ export function buildPreview(
     }));
   }
   return preview;
+}
+
+// ---------- the card when someone texts a call link (iMessage, Discord, ...) ----------
+// built only from the public preview, so it never has more than the shared-link screen
+
+// "Settles Fri, Dec 5". there's no way to know whose timezone, so it's Central like the app's default
+export function settlesLabel(deadline: number, timeZone = DEFAULT_TIME_ZONE): string {
+  const day = new Date(deadline).toLocaleDateString("en-US", { timeZone, weekday: "short", month: "short", day: "numeric" });
+  return `Settles ${day}`;
+}
+
+// each side with how many picked it and the tokens on it: "YES 3 · 40", "Ben 2 · 15"
+export function previewSides(preview: PublicPreview): { label: string; people: number; total: number }[] {
+  if (preview.kind === "multi") return (preview.options ?? []).map((o) => ({ label: o.label, people: o.faces.length, total: o.total }));
+  const names = preview.kind === "overUnder" ? [`OVER ${preview.number}`, `UNDER ${preview.number}`] : ["YES", "NO"];
+  return [
+    { label: names[0], people: preview.yes.faces.length, total: preview.yes.total },
+    { label: names[1], people: preview.no.faces.length, total: preview.no.total },
+  ];
+}
+
+export function previewPot(preview: PublicPreview): number {
+  return previewSides(preview).reduce((sum, s) => sum + s.total, 0);
+}
+
+// the line under the title: "About Maya · YES 3 · NO 2 · Pot 80 · Settles Fri, Dec 5"
+export function previewSummary(preview: PublicPreview): string {
+  const about = preview.subject ? `About ${preview.subject.name}` : preview.subjectLabel ? `About ${preview.subjectLabel}` : null;
+  const sides = previewSides(preview).map((s) => `${s.label} ${s.people}`);
+  const when = preview.deadline ? settlesLabel(preview.deadline) : null;
+  return [about, ...sides, `Pot ${previewPot(preview)}`, when].filter(Boolean).join(" · ");
 }

@@ -254,7 +254,12 @@ function RecordRow({ row, now, creatorName }: { row: Row; now: number; creatorNa
 
   // "NO · 20 tokens · 1.8x"
   const multiplier = result?.multiplier ?? (result?.won && pick.stake > 0 ? result.tokenChange / pick.stake : null);
-  const detail = [side, `${pick.stake} ${pick.stake === 1 ? "token" : "tokens"}`, counted && multiplier ? formatMultiplier(multiplier) : null]
+  const detail = [
+    side,
+    `${pick.stake} ${pick.stake === 1 ? "token" : "tokens"}`,
+    counted && multiplier ? formatMultiplier(multiplier) : null,
+    result && call.settledEarly ? "Settled early" : null,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -294,8 +299,8 @@ function RecordRow({ row, now, creatorName }: { row: Row; now: number; creatorNa
           ) : (
             <>
               {/* a pick on yourself never moves Glory (and nothing on it moves nothing), so that's a gray 0 */}
-              <span className={pick.onSelf || gloryMoved === 0 ? "record-glory zero" : `record-glory ${tone}`}>
-                {pick.onSelf || gloryMoved === 0 ? "0" : `${gloryMoved > 0 ? "+" : "−"}${formatGlory(Math.abs(gloryMoved))}`}
+              <span className={result.onSelf || gloryMoved === 0 ? "record-glory zero" : `record-glory ${tone}`}>
+                {result.onSelf || gloryMoved === 0 ? "0" : `${gloryMoved > 0 ? "+" : "−"}${formatGlory(Math.abs(gloryMoved))}`}
               </span>
               <span className="record-tokens">{tokenProfit(result.tokenChange - pick.stake)}</span>
             </>

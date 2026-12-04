@@ -1,6 +1,6 @@
 import { Payout, Position, Prediction, RankResult, Side, User, VoidReason } from "./types";
 import { RESOLVE_WINDOW_MS } from "./constants";
-import { contrarianScore, gloryForWin, gloryForLoss, applyGlory } from "./glory";
+import { contrarianScore, gloryForWin, gloryForLoss, applyGlory, matchedStake } from "./glory";
 import { splitPot } from "./tokens";
 import { nextRankState, sideMultiplier, tierForGlory } from "./ranks";
 
@@ -64,12 +64,18 @@ export function sweepDecision(prediction: Prediction, positions: Position[], now
 
 // ---------- settling ----------
 
+// the creator can settle any time it's open, even before the deadline (settling early).
+// settling closes picks right away, since a pick needs the call to still be open
 export function canResolve(prediction: Prediction, uid: string, now: number): string | null {
   if (uid !== prediction.creatorId) return "Only the person who made the call can settle it";
   if (prediction.status !== "open") return "This call is already settled";
-  if (now < prediction.deadline) return "You can settle this after the deadline";
   if (resolveWindowExpired(prediction, now)) return "Too late, the 48 hours to settle this are up";
   return null;
+}
+
+// settling before the deadline. the call gets settledEarly so cards can say so
+export function isEarly(prediction: Pick<Prediction, "deadline">, now: number): boolean {
+  return now < prediction.deadline;
 }
 
 type Stats = Pick<User, "tokens" | "glory" | "wins" | "calls">;
@@ -132,7 +138,14 @@ export function refundAll(positions: Position[]): Payout[] {
   }));
 }
 
-export function settle(positions: Position[], outcome: Side): Payout[] {
+// does this pick on yourself only win or lose tokens? only when the creator turned off Glory for
+// picks on yourself (selfGlory false, or a call from before it was a choice)
+export function tokensOnly(call: Pick<Prediction, "selfGlory">, position: Pick<Position, "onSelf">): boolean {
+  return !!position.onSelf && !call.selfGlory;
+}
+
+// selfGlory: picks on yourself settle like anyone's. off (the old way), they only move tokens
+export function settle(positions: Position[], outcome: Side, selfGlory = false): Payout[] {
   const tokenReturns = splitPot(positions, outcome);
 
   return positions.map((p) => {
@@ -141,14 +154,15 @@ export function settle(positions: Position[], outcome: Side): Payout[] {
     const multiplier = sideMultiplier(positions, p.side);
     let gloryChange;
 
-    // a pick on a call about yourself wins or loses tokens like anyone's, but never Glory
-    if (p.onSelf) {
+    // a pick on yourself with Glory turned off wins or loses tokens like anyone's, but never Glory
+    if (p.onSelf && !selfGlory) {
       return { uid: p.uid, tokenChange: tokenReturns.get(p.uid) ?? 0, gloryChange: 0, won, multiplier, onSelf: true };
     }
 
     if (won) {
+      // a win counts only the part of your stake the other side matched
       const contrarian = contrarianScore(p.uid, p.side, positions);
-      gloryChange = gloryForWin(p.stake, contrarian);
+      gloryChange = gloryForWin(matchedStake(p.uid, p.side, p.stake, positions), contrarian);
     } else {
       gloryChange = -gloryForLoss(p.stake);
     }
@@ -166,10 +180,10 @@ export function settle(positions: Position[], outcome: Side): Payout[] {
 // what you'd get if you picked this side and turned out right, given everyone's picks so far.
 // it runs the real settle() so the estimate always matches the real payout math.
 // it's only an estimate because more people can still pick a side
-export function previewIfRight(positions: Position[], uid: string, side: Side, stake: number, onSelf = false): Payout {
+export function previewIfRight(positions: Position[], uid: string, side: Side, stake: number, onSelf = false, selfGlory = false): Payout {
   const mine: Position = { uid, predictionId: "", arenaId: "", side, stake, onSelf, createdAt: 0 };
   const withMine = [...positions.filter((p) => p.uid !== uid), mine];
-  return settle(withMine, side).find((p) => p.uid === uid)!;
+  return settle(withMine, side, selfGlory).find((p) => p.uid === uid)!;
 }
 
 // ---------- the subject taking a call down ----------

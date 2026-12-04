@@ -9,7 +9,8 @@ export default function GloryChart({ points, glory, tier }: { points: GlorySnaps
   const line = [...points.filter((p) => p.at <= now), { at: now, glory }];
   if (line.length === 1) line.unshift({ at: now - 1, glory }); // just one point: a flat line
 
-  const next = tier < RANKS.length ? rankFloor(tier + 1) : null;
+  // a Peasant's next rank is Recruit, which they get back to at 0 Glory
+  const next = tier <= 0 ? 0 : tier < RANKS.length ? rankFloor(tier + 1) : null;
   const values = line.map((p) => p.glory).concat(next ?? []);
   const low = Math.min(...values) - 10;
   const high = Math.max(...values) + 10;

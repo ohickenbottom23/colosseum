@@ -12,7 +12,8 @@ const config = {
 };
 
 // hot reload runs this file again, so reuse the app if it already exists
-const app = getApps().length ? getApp() : initializeApp(config);
+// (by name, since the server keeps its own small app for link previews, see serverPreview.ts)
+const app = getApps().some((a) => a.name === "[DEFAULT]") ? getApp() : initializeApp(config);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);

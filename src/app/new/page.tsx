@@ -7,7 +7,7 @@ import { httpsCallable } from "firebase/functions";
 import { functions, auth } from "@/firebase";
 import { useAuthUser, useMyArenas, useMyPositions, usePlayer, usePlayers } from "@/hooks";
 import { closeTimeFor, DeadlinePreset, deadlineFromPreset, NewCall, validateCloseTime, validateNewCall } from "@/lib/calls";
-import { DAILY_TOKENS, MAX_CALL_TEXT, MAX_LABEL } from "@/lib/constants";
+import { DAILY_TOKENS, MAX_CALL_TEXT, MAX_LABEL, MAX_PUNISHMENT } from "@/lib/constants";
 import { canTakeSide } from "@/lib/resolve";
 import { defaultArena } from "@/lib/arenas";
 import { Prediction, Side } from "@/lib/types";
@@ -82,6 +82,8 @@ function NewCallForm() {
   const [stake, setStake] = useState("");
   const [shareAfter, setShareAfter] = useState(true);
   const [repeat, setRepeat] = useState(false); // Plus: post a fresh copy every week
+  const [punishment, setPunishment] = useState(""); // Plus: what whoever gets it wrong has to do
+  const [noSelfGlory, setNoSelfGlory] = useState(false); // ticked: picks on yourself only win tokens
   const [exampleSeed] = useState(() => Math.random()); // picks whose name goes in the example, once
   const [error, setError] = useState("");
   const [posting, setPosting] = useState(false);
@@ -250,6 +252,9 @@ function NewCallForm() {
         kind,
         ...(kind === "overUnder" ? { number } : {}),
         ...(repeat && player?.plusOwned ? { repeat: true } : {}),
+        ...(punishment.trim() && player?.plusOwned ? { punishment: punishment.trim() } : {}),
+        // picks on yourself count for Glory unless the box is ticked
+        selfGlory: !noSelfGlory,
         ...(kind === "multi" ? { options: options.map((o) => (o.uid ? { uid: o.uid } : { text: o.text })) } : {}),
       });
       id = res.data.id;
@@ -452,6 +457,14 @@ function NewCallForm() {
         </div>
         )}
 
+        {/* the person it's about can pick a side too. by default that counts for Glory like anyone's */}
+        {((kind !== "multi" && subjectId && subjectId !== "other") || (kind === "multi" && options.some((o) => o.uid))) && (
+          <label className="check-row">
+            <input type="checkbox" checked={noSelfGlory} onChange={(e) => setNoSelfGlory(e.target.checked)} />
+            <span>No Glory for picks on yourself (the person it&apos;s about only wins or loses tokens)</span>
+          </label>
+        )}
+
         <div className="field">
           <span>When does it settle?</span>
           <div className="chips one-row">
@@ -522,6 +535,29 @@ function NewCallForm() {
             </span>
             {repeat && <span className="repeat-note">A fresh copy posts every {repeatDay(now)} at noon. Each week settles on its own.</span>}
           </button>
+        </div>
+
+        {/* Plus: a punishment for whoever gets it wrong. free players see it locked, tapping opens the store */}
+        <div className="field">
+          <div className="field-head">
+            <span>Punishment (optional)</span>
+            <span className="plus-tag">PLUS</span>
+          </div>
+          {player?.plusOwned ? (
+            <input
+              value={punishment}
+              onChange={(e) => setPunishment(e.target.value)}
+              maxLength={MAX_PUNISHMENT}
+              placeholder="Whoever's wrong buys the pizza"
+              aria-label="Punishment for whoever's wrong"
+            />
+          ) : (
+            <button type="button" className="repeat-row" onClick={() => router.push("/plus")}>
+              <span className="repeat-row-top">
+                <span>Add a punishment for whoever&apos;s wrong</span>
+              </span>
+            </button>
+          )}
         </div>
 
         {kind === "multi" ? (

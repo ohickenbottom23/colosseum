@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useArenaCalls, useAuthUser, useMyArenas, useMyPositions, usePlayer, usePlayers } from "@/hooks";
 import { arenaInviteUrl, formatGlory } from "@/format";
 import { rankPlayers, Ranked } from "@/lib/glory";
-import { rankName, tierForGlory } from "@/lib/ranks";
+import { rankName, rankNumeral, tierForGlory } from "@/lib/ranks";
 import { defaultArena } from "@/lib/arenas";
 import { User } from "@/lib/types";
 import AppHeader from "../AppHeader";
@@ -23,7 +23,6 @@ import RankShield from "../ui/RankShield";
 import PersonLink from "../ui/PersonLink";
 import { CrownIcon, GearIcon } from "../ui/Icons";
 
-const NUMERALS = ["I", "II", "III", "IV", "V"];
 
 // a player's rank (the server fills this in for older players, this covers the moment before)
 const tierOf = (u: User) => u.rankTier ?? tierForGlory(u.glory);
@@ -150,7 +149,7 @@ function Arenas() {
               </p>
               <p className="podium-glory">
                 <span className="glory">{formatGlory(r.user.glory)}</span> ·{" "}
-                {NUMERALS[tierOf(r.user) - 1]} {r.user.onTheLine ? "· On the line" : rankName(tierOf(r.user))}
+                {rankNumeral(tierOf(r.user))} {r.user.onTheLine ? "· On the line" : rankName(tierOf(r.user))}
               </p>
               <div className="podium-block">{r.rank}</div>
             </div>
@@ -176,7 +175,7 @@ function Arenas() {
               <div className="row-glory">
                 <span className="row-score glory">{formatGlory(r.user.glory)}</span>
                 <span className="row-glory-label">
-                  {NUMERALS[tierOf(r.user) - 1]} · {rankName(tierOf(r.user))}
+                  {rankNumeral(tierOf(r.user))} · {rankName(tierOf(r.user))}
                 </span>
               </div>
             </li>

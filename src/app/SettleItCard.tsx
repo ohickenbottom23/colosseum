@@ -11,7 +11,7 @@ import { CallRing } from "./ui/SplitRing";
 import Avatar, { Face } from "./ui/Avatar";
 import { subjectFace } from "./CallCard";
 import { choiceClass, choiceStyle } from "./ChatCards";
-import { kindOf, settleLabel, sideName, sidesOf } from "@/lib/kinds";
+import { kindOf, PUSH, settleLabel, sideName, sidesOf } from "@/lib/kinds";
 import MultiSettleSheet from "./MultiSettleSheet";
 
 // one of your calls past its deadline, on Home. "It happened" or "It didn't" shows what settling
@@ -81,14 +81,20 @@ export default function SettleItCard({
           />
         </>
       ) : !outcome ? (
-        <div className="settle-buttons">
-          {/* "It happened" / "It didn't", or "It went over" / "It went under" */}
-          {sidesOf(call).map((side) => (
-            <button key={side} type="button" className={choiceClass(call, side)} style={choiceStyle(call, side)} onClick={() => setOutcome(side)}>
-              {settleLabel(call, side)}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="settle-buttons">
+            {/* "It happened" / "It didn't", or "It went over" / "It went under" */}
+            {sidesOf(call).map((side) => (
+              <button key={side} type="button" className={choiceClass(call, side)} style={choiceStyle(call, side)} onClick={() => setOutcome(side)}>
+                {settleLabel(call, side)}
+              </button>
+            ))}
+          </div>
+          {/* nobody wins or loses: everyone's tokens back */}
+          <button type="button" className="link-button push-link" onClick={() => setOutcome(PUSH)}>
+            Push (refund everyone)
+          </button>
+        </>
       ) : (
         <div className="settle-inline">
           <p className="settle-confirm">

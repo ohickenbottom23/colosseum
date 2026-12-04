@@ -1,15 +1,19 @@
 // all the numbers we'll want to tune after people play it
 
-export const START_GLORY = 100;
-export const GLORY_FLOOR = 100;
+export const START_GLORY = 100; // there's no floor, Glory can go below 0 (that's Peasant)
 
 export const WIN_BASE = 50; // glory for a full stake win when you were alone against everyone (x1.2 with CROWD_MIN)
-export const LOSS_BASE = 25; // glory lost on a full stake loss, half of a win
+// glory lost on a full stake loss. on an even split (half the others on the other side) a win is
+// 50 x (0.2 + 0.5) = 35, so losing 8.75 makes a win worth 4 losses
+export const LOSS_BASE = 8.75;
 export const CROWD_MIN = 0.2; // even agreeing with everyone pays a little
 
 export const START_TOKENS = 50; // what a brand new player gets
 export const DAILY_TOKENS = 50;
 export const TOKEN_CAP = 200; // daily grant won't push you past this
+// watching an ad (a prototype for now, no real ads): +10 tokens once a day, not capped at 200
+export const AD_TOKENS = 10;
+export const AD_SECONDS = 15; // how long the placeholder "ad" runs before you can collect
 
 // "a day" is in the player's own timezone. Central time if we can't tell
 export const DEFAULT_TIME_ZONE = "America/Chicago";
@@ -27,6 +31,7 @@ export const VOTE_WINDOW_MS = 24 * 60 * 60 * 1000;
 // making a call
 export const MAX_CALL_TEXT = 200;
 export const MAX_LABEL = 40; // like "the weather"
+export const MAX_PUNISHMENT = 80; // like "loser buys the pizza" (Plus)
 export const MIN_DEADLINE_MS = 10 * 60 * 1000; // at least 10 minutes out
 export const MIN_CLOSE_MS = 5 * 60 * 1000; // picks stay open at least 5 minutes
 export const MAX_DEADLINE_MS = 365 * 24 * 60 * 60 * 1000; // at most a year out
@@ -48,10 +53,14 @@ export const RANKS = [
   { tier: 4, name: "Champion", floor: 400 },
   { tier: 5, name: "Legend", floor: 600 },
 ];
+// the secret rank under Recruit, for Glory below 0. it's never listed anywhere, you only see it
+// when you're in it. you drop into it like any other rank (on the line first)
+export const PEASANT = { tier: 0, name: "Peasant", floor: -Infinity };
 
 // chat
 export const MAX_MESSAGE = 500; // characters in one chat message
 export const CHAT_PAGE = 50; // messages loaded at a time
+export const MAX_MENTIONS = 10; // @ mentions in one message (firestore.rules has it too)
 
 // GIFs in chat (from GIPHY)
 export const GIF_RATING = "r"; // the most GIPHY search will show: nothing explicit

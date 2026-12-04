@@ -19,6 +19,7 @@ import { faceOf } from "../../ui/Avatar";
 import { CloseIcon } from "../../ui/Icons";
 import Logo from "../../ui/Logo";
 import { PickNames } from "../../CallCard";
+import Punishment from "../../ui/Punishment";
 
 // the screen after a call you were in gets settled: did you call it, what it did to your
 // glory and rank, and who was right. home sends you here once per settled call
@@ -122,16 +123,17 @@ export default function ResultPage() {
 
       <div className="panel result-call">
         <p className="result-call-text">{call.text}</p>
+        <Punishment text={call.punishment} />
         <p className="result-call-meta">
           <SidePill call={call} side={call.outcome} />{" "}
-          {call.disputeResult === "flipped" ? "Changed by a vote after a dispute" : `Settled by ${nameOf(call.creatorId)}`}
+          {call.disputeResult === "flipped" ? "Changed by a vote after a dispute" : `Settled ${call.settledEarly ? "early " : ""}by ${nameOf(call.creatorId)}`}
         </p>
       </div>
 
       <div className="card result-card">
         <div className="result-card-top">
-          {/* a pick on yourself only moves tokens, so that's the big number. otherwise it's Glory */}
-          {mine.onSelf ? (
+          {/* a tokens-only pick on yourself only moves tokens, so that's the big number. otherwise it's Glory */}
+          {mine.result.onSelf ? (
             <div>
               <span className={`big-number result-glory ${won ? "win" : "loss"}`}>{tokenProfit(profit).replace(/ tokens?$/, "")}</span>
               <span className="estimate-unit">Tokens</span>
@@ -164,7 +166,7 @@ export default function ResultPage() {
             {next.nextName && !rank.onTheLine && <> · {next.toGo} to {next.nextName}</>}
           </span>
           <span>
-            {mine.onSelf ? (
+            {mine.result.onSelf ? (
               <strong>Tokens, not Glory</strong>
             ) : mine.stake === 0 ? (
               <strong>No tokens on this one</strong>

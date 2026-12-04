@@ -1,5 +1,5 @@
 import { Payout } from "./types";
-import { RANKS } from "./constants";
+import { rankName } from "./ranks";
 
 // ---------- stats on someone's record ----------
 // picks on a call about yourself never count here, and calls that didn't count are skipped
@@ -40,13 +40,13 @@ export function statsAfterFlip(
 
 const glory = (n: number) => `${n >= 0 ? "+" : "−"}${Math.round(Math.abs(n) * 10) / 10} Glory`;
 const tokens = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)} ${Math.abs(n) === 1 ? "token" : "tokens"}`;
-const rankName = (tier: number) => RANKS[Math.min(Math.max(tier, 1), RANKS.length) - 1].name;
-
-export function tokensText(granted: number): string {
-  return `+${granted} tokens for today`;
-}
 
 // "Called it: Riley sleeps through his 9am · +30 Glory, +20 tokens"
+// "Push: Riley sleeps through his 9am · your tokens are back"
+export function pushText(callText: string): string {
+  return `Push: ${callText} · your tokens are back`;
+}
+
 export function settledText(callText: string, payout: Pick<Payout, "won" | "tokenChange" | "onSelf">, stake: number, gloryMoved: number): string {
   const how = payout.won ? "Called it" : "Missed";
   const profit = payout.tokenChange - stake;
@@ -74,6 +74,7 @@ export function freeCallBackText(reason: string): string {
     subject_killed: "The person it was about took it down.",
     member_left: "Someone it depended on left the arena.",
     didnt_happen: "It didn't happen, so it didn't count.",
+    push: "It was a push, so it didn't count.",
   };
   return `Your free Plus call is back. ${why[reason] ?? "Your call didn't count."}`;
 }

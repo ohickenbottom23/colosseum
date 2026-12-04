@@ -8,7 +8,7 @@ import { db, storage } from "@/firebase";
 import { useAuthUser, useChat, useMyArenas, useMyPositions, usePlayer, usePlayers } from "@/hooks";
 import { errorText } from "@/format";
 import { defaultArena } from "@/lib/arenas";
-import { dayLabel, memberLine, validateMessage } from "@/lib/chat";
+import { dayLabel, insertMention, memberLine, mentionMatches, mentionQuery, mentionsIn, splitMentions, validateMessage } from "@/lib/chat";
 import { MAX_MESSAGE } from "@/lib/constants";
 import { ChatMessage } from "@/lib/types";
 import { Gif } from "@/lib/gifs";
@@ -58,6 +58,9 @@ function Chat() {
   const { messages, loadOlder, hasOlder, loaded } = useChat(arena?.id ?? null);
 
   const [text, setText] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [mentionAt, setMentionAt] = useState<string | null>(null); // what's typed after an @, for the picker
+  const [picked, setPicked] = useState<{ uid: string; name: string }[]>([]); // people picked with @ for this message
   const [error, setError] = useState("");
   const [menuFor, setMenuFor] = useState<string | null>(null); // the message whose reaction bar is open
   const [gifsOpen, setGifsOpen] = useState(false);
@@ -132,10 +135,20 @@ function Chat() {
     }
     setError("");
     const body = text.trim();
+    // the people picked with @ whose name is still in the message (a Cloud Function tells them)
+    const mentions = mentionsIn(body, picked, arena.memberIds, uid);
     setText("");
+    setPicked([]);
+    setMentionAt(null);
     stickToBottom.current = true;
     try {
-      await addDoc(collection(db, "arenas", arena.id, "messages"), { kind: "text", uid, text: body, createdAt: serverTimestamp() });
+      await addDoc(collection(db, "arenas", arena.id, "messages"), {
+        kind: "text",
+        uid,
+        text: body,
+        ...(mentions.length > 0 ? { mentions } : {}),
+        createdAt: serverTimestamp(),
+      });
     } catch (err) {
       console.error("Sending a message failed", err);
       setError(errorText(err, "Couldn't send that"));
@@ -209,6 +222,19 @@ function Chat() {
 
   const nameOf = (id: string) => players.find((p) => p.uid === id)?.displayName ?? "Someone";
   const others = arena ? arena.memberIds.filter((id) => id !== authUser.uid) : [];
+  // the @ picker: arena members whose first name starts with what's typed after the @
+  const members = (arena?.memberIds ?? []).map((id) => ({ uid: id, name: nameOf(id).split(" ")[0] }));
+  const mentionChoices = mentionAt === null ? [] : mentionMatches(members, mentionAt, authUser.uid);
+
+  // puts "@Maya " where the "@ma" was, and remembers Maya for this message
+  function pickMention(m: { uid: string; name: string }) {
+    const input = inputRef.current;
+    const cursor = input?.selectionStart ?? text.length;
+    setText(insertMention(text.slice(0, cursor), text.slice(cursor), m.name));
+    setPicked((old) => [...old, m]);
+    setMentionAt(null);
+    input?.focus();
+  }
   const now = Date.now();
 
   return (
@@ -358,15 +384,19 @@ function Chat() {
                     >
                       <PhotoIcon /> Photos
                     </button>
+                    {/* GIFs are Plus. free players see them locked, and tapping opens the store */}
                     <button
                       type="button"
                       role="menuitem"
+                      className={player?.plusOwned ? undefined : "locked"}
                       onClick={() => {
                         setPlusOpen(false);
-                        setGifsOpen(true);
+                        if (player?.plusOwned) setGifsOpen(true);
+                        else router.push("/plus");
                       }}
                     >
                       <span className="chat-plus-gif">GIF</span> GIFs
+                      {!player?.plusOwned && <span className="plus-tag">PLUS</span>}
                     </button>
                   </div>
                 </>
@@ -383,10 +413,27 @@ function Chat() {
                 if (file) sendPhoto(file);
               }}
             />
+            {/* typing @ shows the arena's members to pick from */}
+            {mentionAt !== null && mentionChoices.length > 0 && (
+              <ul className="mention-picker" role="listbox" aria-label="Mention someone">
+                {mentionChoices.map((m) => (
+                  <li key={m.uid}>
+                    <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pickMention(m)}>
+                      <Avatar face={faceOf(m.uid, players)} size={26} />
+                      <span>{m.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="chat-field">
               <input
+                ref={inputRef}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setMentionAt(mentionQuery(e.target.value.slice(0, e.target.selectionStart ?? e.target.value.length)));
+                }}
                 maxLength={MAX_MESSAGE}
                 placeholder={`Message ${arena.name}`}
                 aria-label={`Message ${arena.name}`}
@@ -522,7 +569,16 @@ function ChatRow({
           </div>
         ) : (
           <div className="chat-bubble" {...pressEvents}>
-            {message.text}
+            {/* @mentions stand out */}
+            {splitMentions(message.text ?? "", (message.mentions ?? []).map((u) => nameOf(u).split(" ")[0])).map((part, i) =>
+              part.mention ? (
+                <span key={i} className="chat-mention">
+                  {part.text}
+                </span>
+              ) : (
+                part.text
+              )
+            )}
           </div>
         )}
         {reactions}

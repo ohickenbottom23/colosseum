@@ -5,6 +5,7 @@ import SplitRing, { SelfTag } from "./ui/SplitRing";
 import SignInButton from "./SignInButton";
 import InviteSteps from "./InviteSteps";
 import Logo from "./ui/Logo";
+import Punishment from "./ui/Punishment";
 
 // a shared call link, opened by someone who's signed out (probably from a group chat).
 // shows the call from its public preview (previews/{callId}), then "Join [arena] with Google".
@@ -39,7 +40,8 @@ export default function SharedCallInvite({
   return (
     <main className="invite">
       <Logo full />
-      <p className="arena-tag">{arenaName} arena</p>
+      {/* just the name: arenas are often named "... Arena" already */}
+      <p className="arena-tag">{arenaName}</p>
 
       {preview && (
         <>
@@ -61,6 +63,7 @@ export default function SharedCallInvite({
 
           <div className="card invite-call">
             <p className="invite-call-text">{preview.text}</p>
+            <Punishment text={preview.punishment} onCream />
             {preview.kind === "multi" ? (
               <ul className="option-bars">
                 {(preview.options ?? []).map((o) => (

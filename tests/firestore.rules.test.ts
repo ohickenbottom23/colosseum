@@ -111,6 +111,9 @@ describe("users", () => {
 
   it("you can't get into an arena by adding it to your own list", async () => {
     await assertFails(updateDoc(doc(as("maya"), "users/maya"), { arenaIds: arrayUnion("roommates") }));
+    // the daily tokens and the ad tokens only come through Cloud Functions
+    await assertFails(updateDoc(doc(as("maya"), "users/maya"), { lastGrantDate: "2000-01-01" }));
+    await assertFails(updateDoc(doc(as("maya"), "users/maya"), { lastAdDate: "2000-01-01", tokens: 60 }));
   });
 
   it("you can't make your own player record", async () => {
@@ -210,6 +213,11 @@ describe("predictions", () => {
   it("not even the creator can edit or delete a call directly", async () => {
     await assertFails(updateDoc(doc(as("maya"), "predictions/p1"), { status: "resolved", outcome: "yes" }));
     await assertFails(deleteDoc(doc(as("maya"), "predictions/p1")));
+  });
+
+  it("nobody can add or change a call's punishment from the app (only createCall sets it, checked there)", async () => {
+    await assertFails(updateDoc(doc(as("maya"), "predictions/p1"), { punishment: "Jake does 100 pushups" }));
+    await assertFails(setDoc(doc(as("maya"), "predictions/p9"), { text: "hi", creatorId: "maya", status: "open", arenaId: "third", punishment: "x" }));
   });
 
   it("nobody can change when picks close, or mark a pick as on yourself, from the app", async () => {
@@ -366,6 +374,16 @@ describe("arena chat", () => {
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), message("jake", "I'm Jake")));
   });
 
+  it("a message can @mention people in the arena, never yourself or outsiders", async () => {
+    const send = (mentions: unknown) => addDoc(collection(as("maya"), "arenas/third/messages"), { ...message("maya", "@Jake you in?"), mentions });
+    await assertSucceeds(send(["jake"]));
+    await assertFails(send(["maya"])); // yourself
+    await assertFails(send(["sam"])); // not in this arena
+    await assertFails(send(["jake", "sam"]));
+    await assertFails(send([])); // leave it off instead of an empty list
+    await assertFails(send("jake")); // has to be a list
+  });
+
   it("people outside the arena can't read or send", async () => {
     await assertFails(getDocs(collection(as("sam"), "arenas/third/messages")));
     await assertFails(addDoc(collection(as("sam"), "arenas/third/messages"), message("sam", "let me in")));
@@ -379,13 +397,26 @@ describe("arena chat", () => {
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), { kind: "text", uid: "maya", text: "hi", createdAt: new Date(2000, 0, 1) }));
   });
 
+  // GIFs are Plus only: maya has Plus for these, jake doesn't
+  const giveMayaPlus = () => env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "users/maya"), { plusOwned: true }));
+
+  it("GIFs are Plus only", async () => {
+    await assertFails(addDoc(collection(as("jake"), "arenas/third/messages"), gifMessage("jake")));
+    await giveMayaPlus();
+    await assertSucceeds(addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("maya")));
+    // GIFs sent before stay visible to everyone in the arena, Plus or not
+    await assertSucceeds(getDoc(doc(as("jake"), "arenas/third/messages/g1")));
+  });
+
   it("members can send a GIF from GIPHY, as themselves", async () => {
+    await giveMayaPlus();
     await assertSucceeds(addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("maya")));
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("jake")));
     await assertFails(addDoc(collection(as("sam"), "arenas/third/messages"), gifMessage("sam")));
   });
 
   it("a GIF has to be a GIPHY link, with nothing extra", async () => {
+    await giveMayaPlus();
     const send = (g: object) => addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("maya", g));
     await assertFails(send({ ...gif, url: "https://evil.com/x.gif" }));
     await assertFails(send({ ...gif, url: "https://media.giphy.com.evil.com/x.gif" }));

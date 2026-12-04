@@ -5,7 +5,6 @@ import {
   CROWD_MIN,
   DAILY_TOKENS,
   MAX_STAKE_FACTOR,
-  GLORY_FLOOR,
   SMOOTH_WINS,
   SMOOTH_CALLS,
 } from "./constants";
@@ -13,6 +12,14 @@ import {
 // staking a full day of tokens = 1, capped so huge stakes don't run away
 export function stakeFactor(stake: number): number {
   return Math.min(stake / DAILY_TOKENS, MAX_STAKE_FACTOR);
+}
+
+// how much of your stake counts for Glory when you win: only what the other side actually put in.
+// otherwise 100 tokens against someone's 10 would win twice the Glory of an even 50 vs 50
+// (losses still go by your own stake, so being wrong always costs something)
+export function matchedStake(uid: string, side: Side, stake: number, positions: Position[]): number {
+  const against = positions.filter((p) => p.uid !== uid && p.side !== side).reduce((sum, p) => sum + p.stake, 0);
+  return Math.min(stake, against);
 }
 
 // 0 if everyone else agreed with you, 1 if everyone else was on the other side
@@ -38,8 +45,9 @@ export function gloryForLoss(stake: number): number {
   return round1(LOSS_BASE * stakeFactor(stake));
 }
 
+// no floor: Glory can go below 0 (the secret Peasant rank)
 export function applyGlory(current: number, change: number): number {
-  return Math.max(GLORY_FLOOR, round1(current + change));
+  return round1(current + change);
 }
 
 export function leaderboardScore(user: Pick<User, "glory" | "wins" | "calls">): number {

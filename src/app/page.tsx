@@ -14,6 +14,8 @@ import TabBar from "./TabBar";
 import Landing from "./Landing";
 import NewArenaForm from "./NewArenaForm";
 import RankStrip from "./RankStrip";
+import CollectCard from "./CollectCard";
+import AdTokens from "./AdTokens";
 import AppHeader from "./AppHeader";
 import SettleItCard from "./SettleItCard";
 import WaitingList from "./WaitingList";
@@ -22,7 +24,7 @@ import Link from "next/link";
 import { hasFreePlusCall } from "@/lib/plus";
 
 export default function Home() {
-  const { authUser, loading, setupError, granted } = useAuthUser();
+  const { authUser, loading, setupError } = useAuthUser();
   const uid = authUser?.uid ?? null;
   const players = usePlayers(authUser?.uid ?? null);
   const player = usePlayer(uid);
@@ -147,12 +149,13 @@ export default function Home() {
       <AppHeader uid={authUser.uid} tokens={player?.tokens ?? null} />
 
       {setupError && <p className="error">{setupError}</p>}
-      {granted > 0 && <p className="banner">+{granted} tokens for today</p>}
       {!player && !setupError && <p className="muted">Setting up your account...</p>}
 
       {player && (
         <>
           <RankStrip player={player} />
+          <CollectCard player={player} />
+          <AdTokens player={player} />
           {/* new players get a reminder of what's what, until they've had a few calls settle */}
           {player.calls < 3 && (
             <p className="explainer">Tokens are what you put behind a call. Glory is your record for being right.</p>

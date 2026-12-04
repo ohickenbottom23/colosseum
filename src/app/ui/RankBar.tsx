@@ -5,7 +5,7 @@ export default function RankBar({
   progress,
   onTheLine = false,
 }: {
-  tier: number; // 1 to 5
+  tier: number; // 1 to 5, or 0 for Peasant (nothing filled yet, Recruit filling up)
   progress: number; // 0 to 1, how far toward the next rank
   onTheLine?: boolean;
 }) {

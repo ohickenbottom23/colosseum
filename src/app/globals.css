@@ -1340,6 +1340,13 @@ h1.not-this-time {
   background: var(--no);
 }
 
+/* a push isn't anyone's side, so it's a quiet gray */
+.side-pill.push,
+button.card-choice.push {
+  background: #d9cec2;
+  color: var(--ink);
+}
+
 .result-card {
   padding: 18px;
 }
@@ -3308,6 +3315,15 @@ button.chat-plus[aria-expanded="true"] {
   text-align: left;
 }
 
+/* GIFs for free players: quieter, with the PLUS tag pushed to the right */
+.chat-plus-menu button.locked {
+  color: var(--muted);
+}
+
+.chat-plus-menu button .plus-tag {
+  margin-left: auto;
+}
+
 .chat-plus-menu button:active {
   background: #f2ece4;
 }
@@ -4536,4 +4552,191 @@ button.emote-button {
   color: var(--garnet);
   font-family: var(--font-anton), Impact, sans-serif;
   font-size: 12px;
+}
+
+/* today's tokens on Home, waiting to be collected */
+.collect-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.collect-card div {
+  flex: 1;
+  min-width: 0;
+}
+
+.collect-card p {
+  margin: 0;
+}
+
+.collect-title {
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.collect-text {
+  margin-top: 2px !important;
+  font-size: 13px;
+  color: var(--cream-muted);
+}
+
+button.collect-button {
+  flex: none;
+  width: auto;
+  padding: 10px 16px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.collect-full {
+  margin: 0 0 18px;
+  font-size: 13px;
+  color: var(--cream-muted);
+}
+
+/* the creator's Settle early button on an open call */
+button.settle-early {
+  margin: 8px 0 16px;
+}
+
+/* Push (refund everyone) under the settle buttons */
+button.push-button {
+  margin-top: 10px;
+}
+
+button.push-link {
+  margin-top: 8px;
+}
+
+.settled-push {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* the punishment on a call (Plus): on the garnet background, or on a cream card */
+.punishment {
+  margin: 6px 0 10px;
+  font-size: 14px;
+  color: var(--cream);
+}
+
+.punishment.on-cream {
+  margin: 4px 0 6px;
+  color: var(--ink);
+}
+
+.punishment-label {
+  margin-right: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cream-muted);
+}
+
+.punishment.on-cream .punishment-label {
+  color: var(--muted);
+}
+
+/* @ mentions: the member picker over the input bar, and the name in a bubble */
+.chat-input {
+  position: relative;
+}
+
+.mention-picker {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 6px);
+  z-index: 41;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 6px 24px rgba(42, 10, 12, 0.25);
+}
+
+.mention-picker button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.mention-picker button:active {
+  background: #f2ece4;
+}
+
+.chat-mention {
+  font-weight: 800;
+  color: var(--garnet);
+}
+
+.chat-row.mine .chat-mention {
+  color: var(--cream);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* a plain checkbox row on Make a call (No Glory for picks on yourself) */
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: -4px 0 16px;
+  font-size: 14px;
+  color: var(--cream-muted);
+}
+
+.check-row input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  padding: 0;
+  accent-color: var(--garnet-deep);
+}
+
+/* watch an ad for tokens (a prototype, no real ads yet) */
+button.ad-button {
+  margin: -8px 0 18px;
+  padding: 10px 16px;
+  font-size: 14px;
+}
+
+.ad-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ad-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  padding: 16px;
+  border: 2px dashed var(--panel-border);
+  border-radius: 14px;
+  text-align: center;
+}
+
+.ad-placeholder p {
+  margin: 4px 0;
+}
+
+.ad-wait {
+  margin: 0;
+  text-align: center;
+  font-weight: 700;
 }

@@ -7,6 +7,8 @@ const anton = Anton({ weight: "400", subsets: ["latin"], variable: "--font-anton
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
+  // where the site lives, so link previews get full image addresses
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   title: "Colosseum",
   description: "A scoreboard for your own group's calls.",
   // on iPhones, "Add to Home Screen" opens it full screen with this name.

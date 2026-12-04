@@ -19,7 +19,6 @@ export function useAuthUser() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [setupError, setSetupError] = useState("");
-  const [granted, setGranted] = useState(0); // tokens they just got for today
   const [ready, setReady] = useState(false); // their player record is set up, so arena stuff can start
 
   useEffect(() => {
@@ -40,11 +39,8 @@ export function useAuthUser() {
             // the phone's timezone decides when their day starts. the server double checks it
             const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
             const referrer = localStorage.getItem(REFERRER_KEY) ?? undefined;
-            return httpsCallable<{ timeZone: string; referrer?: string }, { granted: number }>(functions, "ensureUser")({ timeZone, referrer })
-              .then((res) => {
-                setGranted(res.data.granted);
-                localStorage.removeItem(REFERRER_KEY);
-              })
+            return httpsCallable<{ timeZone: string; referrer?: string }, { ok: boolean }>(functions, "ensureUser")({ timeZone, referrer })
+              .then(() => localStorage.removeItem(REFERRER_KEY))
               .catch(() => setSetupError("Couldn't set up your account. Try again."))
               .finally(() => setReady(true));
           })
@@ -56,7 +52,7 @@ export function useAuthUser() {
     });
   }, []);
 
-  return { authUser, loading, setupError, granted, ready };
+  return { authUser, loading, setupError, ready };
 }
 
 // you and everyone who shares an arena with you, for names and faces. arena pages filter it
@@ -218,7 +214,8 @@ export function useGloryHistory(uid: string | null) {
 }
 
 // someone's picks. arenaIds = null for your own (all of them). for anyone else, only the arenas
-// you share with them, since that's all the rules let you see. empty means nothing to load
+// you share with them, since that's all the rules let you see. empty means nothing to load.
+// someone else's needs the positions (uid, arenaId) index in firestore.indexes.json
 export function usePicks(uid: string | null, arenaIds: string[] | null) {
   const [picks, setPicks] = useState<Position[]>([]);
   const arenaKey = arenaIds === null ? "*" : arenaIds.slice(0, 30).join(",");
@@ -236,7 +233,11 @@ export function usePicks(uid: string | null, arenaIds: string[] | null) {
     return onSnapshot(
       q,
       (snap) => setPicks(snap.docs.map((d) => d.data() as Position)),
-      () => setPicks([])
+      (err) => {
+        // say why, so a missing index or a rules problem doesn't just look like "Nothing here yet"
+        console.error("Loading picks failed", err);
+        setPicks([]);
+      }
     );
   }, [uid, arenaKey]);
 

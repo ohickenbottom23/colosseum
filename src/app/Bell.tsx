@@ -41,7 +41,8 @@ export default function Bell({ uid }: { uid: string }) {
     if (!n.read) await updateDoc(doc(db, "users", uid, "notifications", n.id), { read: true }).catch(() => {});
     setOpen(false);
     // unlocked rank gear goes straight to the avatar builder
-    router.push(n.type === "gear_unlocked" ? "/avatar" : n.callId ? `/call/${n.callId}` : "/record");
+    if (n.type === "mention" && n.arenaId) router.push(`/chat?arena=${n.arenaId}`);
+    else router.push(n.type === "gear_unlocked" ? "/avatar" : n.callId ? `/call/${n.callId}` : "/record");
   }
 
   return (

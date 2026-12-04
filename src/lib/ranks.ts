@@ -1,32 +1,53 @@
 import { Position, Side, User } from "./types";
-import { RANKS } from "./constants";
+import { PEASANT, RANKS } from "./constants";
 import { applyGlory, gloryForLoss } from "./glory";
 
 // ---------- ranks ----------
 
+// tier 0 is the secret Peasant rank (Glory below 0)
 export function rankName(tier: number): string {
-  return RANKS[Math.min(Math.max(tier, 1), RANKS.length) - 1].name;
+  if (tier <= 0) return PEASANT.name;
+  return RANKS[Math.min(tier, RANKS.length) - 1].name;
 }
 
 export function rankFloor(tier: number): number {
-  return RANKS[Math.min(Math.max(tier, 1), RANKS.length) - 1].floor;
+  if (tier <= 0) return PEASANT.floor;
+  return RANKS[Math.min(tier, RANKS.length) - 1].floor;
 }
 
-// the highest rank this much glory reaches
+// "I" to "V", and "P" for Peasant
+export function rankNumeral(tier: number): string {
+  if (tier <= 0) return "P";
+  return ["I", "II", "III", "IV", "V"][Math.min(tier, RANKS.length) - 1];
+}
+
+// the highest rank this much glory reaches. under 0 is Peasant, then Recruit up to Gladiator
 export function tierForGlory(glory: number): number {
+  if (glory < 0) return PEASANT.tier;
   let tier = 1;
   for (const r of RANKS) if (glory >= r.floor) tier = r.tier;
   return tier;
+}
+
+// Glory still needed, to one decimal. Glory itself is kept to one decimal, but float math can
+// leave 250 - 191.2 = 58.80000000000001, which rounding up would show as 58.9. so the float noise
+// is rounded off first, then it rounds up to the next tenth
+export function gloryToGo(gap: number): number {
+  return Math.max(Math.ceil(Math.round(gap * 1000) / 100) / 10, 0);
 }
 
 // how close you are to the next rank, for the rank bar and "2 to Gladiator".
 // legends have nowhere left to go
 export function progressToNext(glory: number, tier: number): { nextName: string | null; toGo: number; progress: number } {
   if (tier >= RANKS.length) return { nextName: null, toGo: 0, progress: 1 };
+  // a Peasant gets back to Recruit at 0 Glory. the bar fills over the last 100
+  if (tier <= 0) {
+    return { nextName: rankName(1), toGo: gloryToGo(-glory), progress: Math.min(Math.max(1 + glory / 100, 0), 1) };
+  }
   const floor = rankFloor(tier);
   const next = rankFloor(tier + 1);
   const progress = Math.min(Math.max((glory - floor) / (next - floor), 0), 1);
-  return { nextName: rankName(tier + 1), toGo: Math.max(Math.ceil((next - glory) * 10) / 10, 0), progress };
+  return { nextName: rankName(tier + 1), toGo: gloryToGo(next - glory), progress };
 }
 
 export interface RankState {

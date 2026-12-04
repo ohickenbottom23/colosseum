@@ -5,7 +5,7 @@ import { httpsCallable } from "firebase/functions";
 import { functions } from "@/firebase";
 import { errorText, timeLeft } from "@/format";
 import { canDispute, canVote, flippedSide, votingEndsAt } from "@/lib/disputes";
-import { kindOf, sideName, sidesOf } from "@/lib/kinds";
+import { isPush, kindOf, sideName, sidesOf } from "@/lib/kinds";
 import { choiceClass, choiceStyle, voteChoices } from "./ChatCards";
 import { DISPUTE_WINDOW_MS } from "@/lib/constants";
 import { Position, Prediction, Side } from "@/lib/types";
@@ -112,6 +112,8 @@ export default function DisputeBox({
 
   // settled, and you can still dispute it
   if (canDispute(call, myUid, pickedASide, now)) return null;
+  // multiple choice and pushes need you to say which side really won
+  const pickSide = kindOf(call) === "multi" || isPush(call.outcome);
   return (
     <div className="dispute-start">
       {!confirming ? (
@@ -128,8 +130,8 @@ export default function DisputeBox({
             Dispute this result? Everyone in the arena gets 24 hours to vote on what really happened. It takes a majority
             to change it, and a tie keeps the result as it is. A call can only be disputed once.
           </p>
-          {/* on multiple choice, say which option you think really won */}
-          {kindOf(call) === "multi" && (
+          {/* on multiple choice (or a push), say which side you think really won */}
+          {pickSide && (
             <div className="settle-buttons">
               {sidesOf(call)
                 .filter((side) => side !== call.outcome)
@@ -147,10 +149,10 @@ export default function DisputeBox({
             </div>
           )}
           <button
-            onClick={() => send("disputeCall", kindOf(call) === "multi" ? { side: disputeSide } : {})}
-            disabled={working || (kindOf(call) === "multi" && !disputeSide)}
+            onClick={() => send("disputeCall", pickSide ? { side: disputeSide } : {})}
+            disabled={working || (pickSide && !disputeSide)}
           >
-            {working ? "Starting the vote..." : kindOf(call) === "multi" && !disputeSide ? "Pick what really happened" : "Start the vote"}
+            {working ? "Starting the vote..." : pickSide && !disputeSide ? "Pick what really happened" : "Start the vote"}
           </button>
           <button className="secondary" onClick={() => setConfirming(false)} disabled={working}>
             Go back

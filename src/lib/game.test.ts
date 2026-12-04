@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "fs";
 import { Position, Prediction, User } from "./types";
 import {
   stakeFactor,
@@ -8,8 +9,9 @@ import {
   applyGlory,
   leaderboardScore,
   rankPlayers,
+  matchedStake,
 } from "./glory";
-import { dailyGrant, splitPot, isValidTimeZone, localDate, pickTimeZone } from "./tokens";
+import { dailyGrant, tokensToCollect, canWatchAd, splitPot, isValidTimeZone, localDate, pickTimeZone } from "./tokens";
 import {
   canCreate,
   canTakeSide,
@@ -25,19 +27,21 @@ import {
   canDelete,
   deletePayouts,
   previewIfRight,
+  isEarly,
+  tokensOnly,
 } from "./resolve";
 import { gifFromGiphy, isGiphyUrl, validateGifSearch } from "./gifs";
 import { chatPhotoSize, fitInside, photoPath } from "./photos";
 import { deadlineFromPreset, validateNewCall, NewCall, closeTimeFor, validateCloseTime } from "./calls";
 import { validateArenaName, isMember, canJoinArena, canMakeArena, canLeaveArena, canRemoveMember, ownerAfterLeaving, defaultArena } from "./arenas";
 import { REACTIONS, isReactionType, reactionId, reactionChips } from "./reactions";
-import { validateMessage, dayLabel, joinNames, memberLine } from "./chat";
+import { validateMessage, dayLabel, joinNames, memberLine, mentionQuery, mentionMatches, insertMention, mentionsIn, validMentions, splitMentions, mentionText } from "./chat";
 import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAfterFlip, redoResult } from "./disputes";
 import { playerAfter } from "./resolve";
-import { buildPreview } from "./previews";
-import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText, tokensText } from "./record";
-import { errorText, resultLine, shortTime, statusLine } from "../format";
-import { tierForGlory, rankName, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
+import { buildPreview, previewPot, previewSides, previewSummary, settlesLabel } from "./previews";
+import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText } from "./record";
+import { errorText, resultLine, settleSummary, shortTime, statusLine } from "../format";
+import { tierForGlory, rankName, rankNumeral, gloryToGo, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
 // little helpers so tests are shorter
 const pos = (uid: string, side: string, stake: number): Position => ({
@@ -112,11 +116,11 @@ describe("glory", () => {
     expect(gloryForWin(10, 0)).toBe(2); // with the crowd
     expect(gloryForWin(10, 0.5)).toBe(7); // half against you
     expect(gloryForWin(10, 1)).toBe(12); // alone
-    expect(gloryForLoss(10)).toBe(5);
+    expect(gloryForLoss(10)).toBe(1.8);
   });
 
   it("losing costs less than winning gives", () => {
-    expect(gloryForLoss(50)).toBe(25);
+    expect(gloryForLoss(50)).toBe(8.8);
     expect(gloryForLoss(50)).toBeLessThan(gloryForWin(50, 0.5));
   });
 
@@ -125,9 +129,11 @@ describe("glory", () => {
     expect(gloryForLoss(1)).toBeGreaterThan(0);
   });
 
-  it("glory never drops below the floor", () => {
-    expect(applyGlory(102, -5)).toBe(100);
-    expect(applyGlory(100, -5)).toBe(100);
+  it("glory has no floor, it can go under 100 and under 0", () => {
+    expect(applyGlory(102, -5)).toBe(97);
+    expect(applyGlory(100, -5)).toBe(95);
+    expect(applyGlory(3, -8.4)).toBe(-5.4);
+    expect(applyGlory(-20, -10)).toBe(-30);
     expect(applyGlory(100, 12)).toBe(112);
   });
 
@@ -147,6 +153,30 @@ describe("tokens", () => {
   it("daily grant stops at the cap", () => {
     expect(dailyGrant(180, "2026-11-19", "2026-11-20")).toBe(200);
     expect(dailyGrant(300, "2026-11-19", "2026-11-20")).toBe(300);
+  });
+
+  it("Collect gives today's 50, only up to 200, and nothing twice in a day", () => {
+    expect(tokensToCollect(20, "2026-11-19", "2026-11-20")).toBe(50);
+    expect(tokensToCollect(180, "2026-11-19", "2026-11-20")).toBe(20); // only up to 200
+    expect(tokensToCollect(200, "2026-11-19", "2026-11-20")).toBe(0);
+    expect(tokensToCollect(260, "2026-11-19", "2026-11-20")).toBe(0);
+    expect(tokensToCollect(20, "2026-11-20", "2026-11-20")).toBe(0); // already collected today
+  });
+
+  it("one ad a day", () => {
+    expect(canWatchAd(undefined, "2026-11-20")).toBe(true); // never watched one
+    expect(canWatchAd("2026-11-19", "2026-11-20")).toBe(true);
+    expect(canWatchAd("2026-11-20", "2026-11-20")).toBe(false);
+  });
+
+  it("missed days don't add up", () => {
+    // last collected a week ago: still just today's 50
+    expect(tokensToCollect(0, "2026-11-13", "2026-11-20")).toBe(50);
+  });
+
+  it("winning can take you past 200, only the daily tokens stop there", () => {
+    const returns = splitPot([pos("a", "yes", 190), pos("b", "no", 100)], "yes");
+    expect(190 - 190 + returns.get("a")!).toBe(290); // they had 190, staked it all, and got 290 back
   });
 
   it("winners split the losers pot by how much they staked", () => {
@@ -212,7 +242,7 @@ describe("creating and joining", () => {
   it("the resolve window still starts at the deadline, not when picks close", () => {
     const p = makePrediction();
     expect(resolveWindowExpired(p, 5 * DAY + 49 * 60 * 60 * 1000)).toBe(false);
-    expect(canResolve(p, "maya", 6 * DAY)).toBe("You can settle this after the deadline");
+    expect(canResolve(p, "maya", 5 * DAY + 49 * 60 * 60 * 1000)).toBeNull();
   });
 
   it("the subject can take a side on a call about them", () => {
@@ -259,7 +289,7 @@ describe("full settle", () => {
     expect(owen.gloryChange).toBe(60);
     expect(owen.tokenChange).toBe(200);
     expect(maya.won).toBe(false);
-    expect(maya.gloryChange).toBe(-25);
+    expect(maya.gloryChange).toBe(-8.8);
     expect(maya.tokenChange).toBe(0);
   });
 });
@@ -315,6 +345,13 @@ describe("making a call", () => {
     expect(validateNewCall({ ...good, subjectId: null, subjectLabel: "the weather" }, "maya", now)).toBeNull();
   });
 
+  it("a punishment is optional, up to 80 characters", () => {
+    expect(validateNewCall({ ...good, punishment: "Loser buys the pizza" }, "maya", now)).toBeNull();
+    expect(validateNewCall({ ...good, punishment: null }, "maya", now)).toBeNull();
+    expect(validateNewCall({ ...good, punishment: "x".repeat(80) }, "maya", now)).toBeNull();
+    expect(validateNewCall({ ...good, punishment: "x".repeat(81) }, "maya", now)).toBe("Keep the punishment under 80 characters");
+  });
+
   it("needs some text, but not an essay", () => {
     expect(validateNewCall({ ...good, text: "   " }, "maya", now)).toBe("Write your call first");
     expect(validateNewCall({ ...good, text: "x".repeat(201) }, "maya", now)).toBe("Keep it under 200 characters");
@@ -342,10 +379,19 @@ describe("settling a call", () => {
   const HOUR = 60 * 60 * 1000;
   const p = makePrediction(); // maya made it, deadline at 10 days
 
-  it("only the creator can settle, and only after the deadline", () => {
+  it("only the creator can settle, after the deadline or early", () => {
     expect(canResolve(p, "maya", 10 * DAY + HOUR)).toBeNull();
     expect(canResolve(p, "jake", 10 * DAY + HOUR)).toBe("Only the person who made the call can settle it");
-    expect(canResolve(p, "maya", 9 * DAY)).toBe("You can settle this after the deadline");
+    expect(canResolve(p, "jake", 2 * DAY)).toBe("Only the person who made the call can settle it");
+    // early: any time it's open, even while picks are still open
+    expect(canResolve(p, "maya", 9 * DAY)).toBeNull();
+    expect(canResolve(p, "maya", 1000)).toBeNull();
+    expect(isEarly(p, 9 * DAY)).toBe(true);
+    expect(isEarly(p, 10 * DAY)).toBe(false);
+  });
+
+  it("once it's settled early, nobody can pick a side anymore", () => {
+    expect(canTakeSide({ ...p, status: "resolved", settledEarly: true }, makeUser(), 10, false, 1000)).toBe("This call isn't open anymore");
   });
 
   it("can't settle twice or after the 48 hours", () => {
@@ -359,9 +405,10 @@ describe("settling a call", () => {
     expect(after).toEqual({ tokens: 50, glory: 112, wins: 3, calls: 6 });
   });
 
-  it("a loss counts as a played call and glory stops at the floor", () => {
+  it("a loss counts as a played call and takes the whole loss off, even under 100", () => {
     const after = applyPayout({ tokens: 10, glory: 102, wins: 2, calls: 5 }, { uid: "a", tokenChange: 0, gloryChange: -5, won: false });
-    expect(after).toEqual({ tokens: 10, glory: 100, wins: 2, calls: 6 });
+    expect(after).toEqual({ tokens: 10, glory: 97, wins: 2, calls: 6 });
+    expect(applyPayout({ tokens: 0, glory: 2, wins: 0, calls: 1 }, { uid: "a", tokenChange: 0, gloryChange: -10, won: false }).glory).toBe(-8);
   });
 
   it("a refund gives tokens back but doesn't count as a played call", () => {
@@ -564,6 +611,28 @@ describe("ranks", () => {
     expect(rankName(2)).toBe("Gladiator");
   });
 
+  it("Peasant is the secret rank under 0", () => {
+    expect(tierForGlory(-0.1)).toBe(0);
+    expect(tierForGlory(-500)).toBe(0);
+    expect(tierForGlory(0)).toBe(1);
+    expect(tierForGlory(99)).toBe(1);
+    expect(rankName(0)).toBe("Peasant");
+    expect(rankNumeral(0)).toBe("P");
+    expect(rankNumeral(3)).toBe("III");
+    expect(progressToNext(-25, 0)).toEqual({ nextName: "Recruit", toGo: 25, progress: 0.75 });
+    expect(progressToNext(-300, 0).progress).toBe(0);
+  });
+
+  it("Glory to the next rank never shows 0.1 too much from float math", () => {
+    expect(progressToNext(191.2, 2).toGo).toBe(58.8); // 250 - 191.2 is 58.80000000000001 in floats
+    expect(progressToNext(268.4, 3).toGo).toBe(131.6);
+    expect(progressToNext(335.8, 3).toGo).toBe(64.2);
+    expect(progressToNext(-12.3, 0).toGo).toBe(12.3);
+    expect(gloryToGo(58.80000000000001)).toBe(58.8);
+    expect(gloryToGo(0.04)).toBe(0.1); // a real bit left still rounds up, so it never says 0 too soon
+    expect(gloryToGo(-3)).toBe(0);
+  });
+
   it("knows how far you are from the next rank", () => {
     expect(progressToNext(148, 1)).toEqual({ nextName: "Gladiator", toGo: 2, progress: 0.96 });
     expect(progressToNext(173, 2).nextName).toBe("Centurion");
@@ -610,8 +679,28 @@ describe("rank changes after a settled call", () => {
     expect(nextRankState(cleared, 144, false).change).toBe("line");
   });
 
-  it("recruits can never be on the line, since glory can't go under 100", () => {
+  it("recruits can be on the line now, since glory can go under 100", () => {
     expect(nextRankState(recruit, 100, false)).toEqual({ rankTier: 1, onTheLine: false, change: null });
+    expect(nextRankState(recruit, 92, false)).toEqual({ rankTier: 1, onTheLine: true, change: "line" });
+    // still over 0, so the next loss keeps them a Recruit on the line
+    expect(nextRankState({ rankTier: 1, onTheLine: true }, 40, false)).toEqual({ rankTier: 1, onTheLine: true, change: null });
+  });
+
+  it("under 0 you drop to Peasant like any other rank: on the line first, then the next loss", () => {
+    // a Recruit who isn't on the line goes on the line, even under 0
+    expect(nextRankState(recruit, -6, false)).toEqual({ rankTier: 1, onTheLine: true, change: "line" });
+    // already on the line: down to Peasant
+    expect(nextRankState({ rankTier: 1, onTheLine: true }, -6, false)).toEqual({ rankTier: 0, onTheLine: false, change: "down" });
+    // a big fall from higher up lands in Peasant too
+    expect(nextRankState({ rankTier: 2, onTheLine: true }, -1, false)).toEqual({ rankTier: 0, onTheLine: false, change: "down" });
+  });
+
+  it("Peasants can't be on the line, and get back to Recruit at 0", () => {
+    const peasant = { rankTier: 0, onTheLine: false };
+    expect(nextRankState(peasant, -50, false)).toEqual({ rankTier: 0, onTheLine: false, change: null });
+    expect(nextRankState(peasant, -3, true)).toEqual({ rankTier: 0, onTheLine: false, change: null });
+    expect(nextRankState(peasant, 0, true)).toEqual({ rankTier: 1, onTheLine: false, change: "up" });
+    expect(nextRankState(peasant, 160, true)).toEqual({ rankTier: 2, onTheLine: false, change: "up" });
   });
 
   it("the If you're right box knows when you'd rank up or drop", () => {
@@ -726,8 +815,239 @@ describe("making a call with no tokens", () => {
     const maya = payouts.find((x) => x.uid === "maya")!;
     const jake = payouts.find((x) => x.uid === "jake")!;
     expect(maya).toMatchObject({ tokenChange: 0, gloryChange: 0, won: true });
-    expect(jake).toMatchObject({ tokenChange: 0, gloryChange: -25, won: false });
+    expect(jake).toMatchObject({ tokenChange: 0, gloryChange: -8.8, won: false });
     expect(Number.isNaN(maya.tokenChange)).toBe(false);
+  });
+});
+
+// what a loss costs, locked in for every way a call can end
+describe("losing Glory", () => {
+  it("a win on an even split is worth 4 losses", () => {
+    expect(gloryForWin(100, 0.5)).toBe(70);
+    expect(gloryForLoss(100)).toBe(17.5);
+    expect(gloryForWin(100, 0.5) / gloryForLoss(100)).toBe(4);
+    // at 50 tokens the loss rounds to 8.8, so it's 4x give or take the rounding
+    expect(gloryForWin(50, 0.5) / gloryForLoss(50)).toBeCloseTo(4, 1);
+  });
+
+  it("you always lose something if you put tokens in", () => {
+    for (const stake of [1, 2, 3, 5, 10, 50, 100, 500]) expect(gloryForLoss(stake)).toBeGreaterThan(0);
+    expect(gloryForLoss(0)).toBe(0); // 0 tokens wins and loses nothing
+  });
+
+  it("a normal settle takes the loss off the loser's Glory", () => {
+    const positions = [pos("maya", "yes", 50), pos("ava", "yes", 50), pos("jake", "no", 50), pos("sam", "no", 50)];
+    const payouts = settle(positions, "yes");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ won: false, gloryChange: -8.8 });
+    expect(payouts.find((p) => p.uid === "sam")).toMatchObject({ won: false, gloryChange: -8.8 });
+    // winners had 2 of 3 others against them: 50 x (0.2 + 2/3) = 43.3
+    expect(payouts.find((p) => p.uid === "maya")).toMatchObject({ won: true, gloryChange: 43.3 });
+    const jake = playerAfter(makeUser({ glory: 100, rankTier: 1, onTheLine: false }), payouts.find((p) => p.uid === "jake")!, true);
+    expect(jake.player.glory).toBe(91.2);
+    expect(jake.rankResult).toMatchObject({ gloryBefore: 100, gloryAfter: 91.2 });
+  });
+
+  it("a dispute that flips the result takes the win back and the loss off", () => {
+    const positions = [pos("maya", "yes", 50), pos("jake", "no", 50), pos("sam", "no", 50)];
+    const call = makePrediction({ status: "resolved", outcome: "yes" });
+    const first = settle(positions, "yes"); // maya won
+    const flipped = payoutsAfterFlip(positions, call); // the vote says NO
+    const maya = makeUser({ glory: 100, rankTier: 1, onTheLine: false });
+    const afterFirst = playerAfter(maya, first.find((p) => p.uid === "maya")!, true);
+    expect(afterFirst.player.glory).toBe(160); // alone against 2: 50 x 1.2
+    const redone = redoResult(afterFirst.player, { result: first.find((p) => p.uid === "maya")!, rankResult: afterFirst.rankResult! }, flipped.find((p) => p.uid === "maya")!);
+    expect(redone.player.glory).toBe(91.2); // back to 100, then the 8.8 loss
+    expect(redone.rankResult).toMatchObject({ gloryBefore: 100, gloryAfter: 91.2 });
+  });
+
+  it("a multiple choice loss costs the same as any other", () => {
+    const positions = [pos("maya", "a", 50), pos("jake", "b", 50), pos("sam", "c", 25)];
+    const payouts = settle(positions, "a");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ won: false, gloryChange: -8.8 });
+    expect(payouts.find((p) => p.uid === "sam")).toMatchObject({ won: false, gloryChange: -4.4 }); // half the stake, half the loss
+    expect(payouts.find((p) => p.uid === "maya")).toMatchObject({ won: true, gloryChange: 60 }); // everyone else picked something else
+  });
+
+  it("a pick on yourself counts like anyone's by default (selfGlory on)", () => {
+    const positions = [pos("maya", "yes", 50), { ...pos("jake", "no", 50), onSelf: true }];
+    const jake = settle(positions, "yes", true).find((p) => p.uid === "jake")!;
+    expect(jake).toMatchObject({ won: false, gloryChange: -8.8, tokenChange: 0 });
+    expect(jake.onSelf).toBeUndefined(); // not tokens only
+    const after = playerAfter(makeUser({ glory: 120, tokens: 0, wins: 0, calls: 0, rankTier: 1, onTheLine: false }), jake, true);
+    expect(after.player).toMatchObject({ glory: 111.2, calls: 1 });
+    // and a win on yourself is a real win
+    const won = settle(positions, "no", true).find((p) => p.uid === "jake")!;
+    expect(won).toMatchObject({ won: true, gloryChange: 60 });
+  });
+
+  it("only tokens when the creator turned it off, or on calls from before it was a choice", () => {
+    expect(tokensOnly({ selfGlory: false }, { onSelf: true })).toBe(true);
+    expect(tokensOnly({}, { onSelf: true })).toBe(true); // older calls
+    expect(tokensOnly({ selfGlory: true }, { onSelf: true })).toBe(false);
+    expect(tokensOnly({ selfGlory: false }, { onSelf: false })).toBe(false);
+  });
+
+  it("a dispute flip keeps the call's setting", () => {
+    const positions = [pos("maya", "yes", 50), { ...pos("jake", "no", 50), onSelf: true }];
+    const on = payoutsAfterFlip(positions, makePrediction({ status: "resolved", outcome: "yes", selfGlory: true }));
+    expect(on.find((p) => p.uid === "jake")).toMatchObject({ won: true, gloryChange: 60 });
+    const off = payoutsAfterFlip(positions, makePrediction({ status: "resolved", outcome: "yes" }));
+    expect(off.find((p) => p.uid === "jake")).toMatchObject({ won: true, gloryChange: 0, onSelf: true });
+  });
+
+  it("a pick on yourself with Glory turned off loses tokens but no Glory", () => {
+    const positions = [pos("maya", "yes", 50), { ...pos("jake", "no", 50), onSelf: true }];
+    const jake = settle(positions, "yes").find((p) => p.uid === "jake")!;
+    expect(jake).toMatchObject({ won: false, gloryChange: 0, tokenChange: 0, onSelf: true });
+    const after = playerAfter(makeUser({ glory: 120, tokens: 0, rankTier: 1, onTheLine: false }), jake, true);
+    expect(after.player.glory).toBe(120);
+  });
+});
+
+// the emulator never checks indexes, so a missing one only breaks the real app. Record's query for
+// someone else's picks (uid == them, arenaId in your shared arenas) needs this one
+describe("indexes", () => {
+  it("someone else's Record has the index its picks query needs", () => {
+    const { indexes } = JSON.parse(readFileSync("firestore.indexes.json", "utf8")) as {
+      indexes: { collectionGroup: string; queryScope: string; fields: { fieldPath: string }[] }[];
+    };
+    const found = indexes.some(
+      (i) => i.collectionGroup === "positions" && i.queryScope === "COLLECTION_GROUP" && i.fields.map((f) => f.fieldPath).join(",") === "uid,arenaId"
+    );
+    expect(found).toBe(true);
+  });
+});
+
+describe("push", () => {
+  it("is called PUSH on any kind of call", () => {
+    expect(sideName({}, PUSH)).toBe("PUSH");
+    expect(sideName({ kind: "multi", options: [{ id: "a", uid: null, label: "Ben" }] }, PUSH)).toBe("PUSH");
+    expect(settleLabel({ kind: "overUnder", number: 4.5 }, PUSH)).toBe("Push");
+  });
+
+  it("the confirm step says nobody wins or loses", () => {
+    const call = makePrediction();
+    const positions = [pos("maya", "yes", 10), pos("jake", "no", 20)];
+    expect(settleSummary(call, positions, PUSH, "maya", (u) => u)).toBe("Nobody wins or loses. Everyone gets their tokens back, and nobody's Glory moves.");
+  });
+
+  it("a push is disputed by naming the side that really won, on any kind", () => {
+    const pushed = makePrediction({ status: "resolved", outcome: PUSH });
+    expect(disputeSideFor(pushed, "no")).toBe("no");
+    expect(disputeSideFor(pushed, "yes")).toBe("yes");
+    expect(disputeSideFor(pushed, undefined)).toBeNull();
+    expect(disputeSideFor(pushed, "maybe")).toBeNull();
+    expect(openingVotes(pushed, "jake", "no")).toEqual({ maya: PUSH, jake: "no" });
+    expect(flippedSide({ ...pushed, disputeSide: "no" })).toBe("no");
+  });
+
+  it("a vote that changes a push ends everyone where settling it that way would have", () => {
+    const positions = [pos("maya", "yes", 10), pos("jake", "no", 20), pos("sam", "no", 10)];
+    const start = makeUser({ glory: 120, tokens: 30, wins: 1, calls: 3, rankTier: 1, onTheLine: false });
+    const refunds = refundAll(positions);
+    const asNo = settle(positions, "no");
+    for (const uid of ["maya", "jake", "sam"]) {
+      const refund = refunds.find((p) => p.uid === uid)!;
+      const afterPush = playerAfter(start, refund, false); // the push: tokens back, nothing else
+      const redone = redoResult(afterPush.player, { result: refund, rankResult: null }, asNo.find((p) => p.uid === uid)!);
+      const straight = playerAfter(start, asNo.find((p) => p.uid === uid)!, true);
+      expect(redone.player).toEqual(straight.player);
+      expect(redone.rankResult).toEqual(straight.rankResult);
+    }
+  });
+});
+
+describe("@ mentions", () => {
+  const members = [
+    { uid: "maya", name: "Maya" },
+    { uid: "max", name: "Max" },
+    { uid: "jake", name: "Jake" },
+  ];
+
+  it("knows when you're typing a mention", () => {
+    expect(mentionQuery("hey @ma")).toBe("ma");
+    expect(mentionQuery("@")).toBe("");
+    expect(mentionQuery("hey @maya ")).toBeNull(); // done, there's a space after it
+    expect(mentionQuery("email me at a@b")).toBeNull(); // an @ in the middle of a word isn't one
+    expect(mentionQuery("no at sign")).toBeNull();
+  });
+
+  it("the picker shows matching members, never you", () => {
+    expect(mentionMatches(members, "ma", "jake").map((m) => m.uid)).toEqual(["maya", "max"]);
+    expect(mentionMatches(members, "", "maya").map((m) => m.uid)).toEqual(["max", "jake"]);
+    expect(mentionMatches(members, "J", "maya").map((m) => m.uid)).toEqual(["jake"]);
+  });
+
+  it("picking one puts the name in", () => {
+    expect(insertMention("hey @ma", " see you", "Maya")).toBe("hey @Maya  see you");
+    expect(insertMention("@", "", "Jake")).toBe("@Jake ");
+  });
+
+  it("a message mentions the picked people still in the text, once each, never yourself, only members", () => {
+    const picked = [{ uid: "maya", name: "Maya" }, { uid: "jake", name: "Jake" }, { uid: "maya", name: "Maya" }];
+    expect(mentionsIn("@Maya you in?", picked, ["maya", "jake", "sam"], "sam")).toEqual(["maya"]); // Jake was deleted from the text
+    expect(mentionsIn("@Maya @Jake", picked, ["maya", "jake", "sam"], "maya")).toEqual(["jake"]);
+    expect(mentionsIn("@Maya @Jake", picked, ["jake"], "sam")).toEqual(["jake"]); // maya left the arena
+  });
+
+  it("the server checks a saved list the same way", () => {
+    expect(validMentions(["maya", "maya", "jake", 5, "ghost"], ["maya", "jake"], "jake")).toEqual(["maya"]);
+    expect(validMentions(Array.from({ length: 15 }, (_, i) => `u${i}`), Array.from({ length: 15 }, (_, i) => `u${i}`), "me")).toHaveLength(10);
+  });
+
+  it("splits a message so mentions can be highlighted", () => {
+    expect(splitMentions("yo @Maya and @Jake!", ["Maya", "Jake"])).toEqual([
+      { text: "yo ", mention: false },
+      { text: "@Maya", mention: true },
+      { text: " and ", mention: false },
+      { text: "@Jake", mention: true },
+      { text: "!", mention: false },
+    ]);
+    expect(splitMentions("no mentions", [])).toEqual([{ text: "no mentions", mention: false }]);
+    expect(splitMentions("@Sam isn't mentioned", ["Maya"])).toEqual([{ text: "@Sam isn't mentioned", mention: false }]);
+  });
+
+  it("the bell says who and where", () => {
+    expect(mentionText("Maya Lee", "Third Floor", "you coming tonight?")).toBe('Maya mentioned you in Third Floor: "you coming tonight?"');
+    expect(mentionText("Maya", "Dorm", "x".repeat(100))).toBe(`Maya mentioned you in Dorm: "${"x".repeat(57)}..."`);
+  });
+});
+
+describe("a win only counts the stake the other side matched", () => {
+  it("100 against 10 wins Glory like 10 against 10, not twice an even win", () => {
+    const payouts = settle([pos("maya", "yes", 10), pos("jake", "no", 100)], "no");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ won: true, gloryChange: 12, tokenChange: 110 }); // 50 x 1.2 x 10/50
+    expect(matchedStake("jake", "no", 100, [pos("maya", "yes", 10), pos("jake", "no", 100)])).toBe(10);
+  });
+
+  it("an even 50 vs 50 is unchanged", () => {
+    const payouts = settle([pos("maya", "yes", 50), pos("jake", "no", 50)], "no");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ gloryChange: 60 });
+  });
+
+  it("counts everyone on the other side together, and still caps at your own stake", () => {
+    const positions = [pos("maya", "yes", 30), pos("ava", "yes", 40), pos("jake", "no", 50), pos("sam", "no", 20)];
+    expect(matchedStake("jake", "no", 50, positions)).toBe(50); // 70 against him, but he only put in 50
+    expect(matchedStake("maya", "yes", 30, positions)).toBe(30);
+    expect(settle(positions, "no").find((p) => p.uid === "jake")!.gloryChange).toBe(43.3); // 50 x (0.2 + 2/3) x 1
+  });
+
+  it("on multiple choice, every other option counts as the other side", () => {
+    const positions = [pos("maya", "a", 100), pos("jake", "b", 15), pos("sam", "c", 5)];
+    expect(matchedStake("maya", "a", 100, positions)).toBe(20);
+    expect(settle(positions, "a").find((p) => p.uid === "maya")!.gloryChange).toBe(24); // 50 x 1.2 x 20/50
+  });
+
+  it("losses still go by your own stake, so being wrong always costs something", () => {
+    const payouts = settle([pos("maya", "yes", 10), pos("jake", "no", 100)], "yes");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ won: false, gloryChange: -17.5 });
+    // everyone on the losing side, nobody on the winner: still a loss
+    const allWrong = settle([pos("maya", "yes", 10), pos("jake", "yes", 20)], "no");
+    expect(allWrong.find((p) => p.uid === "jake")!.gloryChange).toBe(-3.5);
+  });
+
+  it("the If you're right estimate uses the same rule", () => {
+    expect(previewIfRight([pos("maya", "yes", 10)], "jake", "no", 100).gloryChange).toBe(12);
   });
 });
 
@@ -827,6 +1147,22 @@ describe("disputing a settled call", () => {
     }
   });
 
+  it("a flip can take Glory under 0, and undoing a loss under 0 adds it all back", () => {
+    const low = makeUser({ glory: 4, tokens: 0, wins: 0, calls: 0, rankTier: 1, onTheLine: true });
+    const win = { uid: "jake", tokenChange: 20, gloryChange: 6, won: true };
+    const loss = { uid: "jake", tokenChange: 0, gloryChange: -9, won: false };
+    const first = playerAfter(low, win, true); // 10 Glory
+    const redone = redoResult(first.player, { result: win, rankResult: first.rankResult! }, loss);
+    // back to 4, then the loss: -5, and on the line already so down to Peasant
+    expect(redone.player).toMatchObject({ glory: -5, rankTier: 0, onTheLine: false });
+
+    // the other way: a loss that left them at -5 is undone in full, then the win applies
+    const lost = playerAfter(low, loss, true);
+    expect(lost.player.glory).toBe(-5);
+    const backUp = redoResult(lost.player, { result: loss, rankResult: lost.rankResult! }, win);
+    expect(backUp.player.glory).toBe(10);
+  });
+
   it("puts a rank up back, but not if something else moved the rank since", () => {
     const winner = makeUser({ glory: 140, tokens: 0, rankTier: 1, onTheLine: false });
     const win = { uid: "jake", tokenChange: 40, gloryChange: 30, won: true };
@@ -869,10 +1205,46 @@ describe("public previews of shared calls", () => {
       subject: { uid: "owen", name: "Owen", avatar: OWEN_LOOK },
       subjectLabel: null,
       closesAt: 5 * DAY, // halfway, since this call was made before close times were a choice
+      deadline: 10 * DAY,
       yes: { faces: [{ uid: "maya", name: "Maya", avatar: null }], total: 10, multiplier: 1.5 },
       no: { faces: [{ uid: "jake", name: "Jake", avatar: null }], total: 5, multiplier: 3 },
       reactions: 3,
     });
+  });
+
+  it("the link card's line has who it's about, the sides, the pot, and when it settles", () => {
+    const preview = buildPreview(open, "Third Floor", positions, users, 3)!;
+    // deadline is day 10 after the epoch: Jan 11 1970 in UTC, still Jan 10 in Central time
+    expect(settlesLabel(10 * DAY)).toBe("Settles Sat, Jan 10");
+    expect(previewSides(preview)).toEqual([
+      { label: "YES", people: 1, total: 10 },
+      { label: "NO", people: 1, total: 5 },
+    ]);
+    expect(previewPot(preview)).toBe(15);
+    expect(previewSummary(preview)).toBe("About Owen · YES 1 · NO 1 · Pot 15 · Settles Sat, Jan 10");
+    // older previews without a deadline just leave it off
+    expect(previewSummary({ ...preview, deadline: undefined })).toBe("About Owen · YES 1 · NO 1 · Pot 15");
+  });
+
+  it("the link card names over/under and multiple choice sides their own way", () => {
+    const ou = buildPreview({ ...open, kind: "overUnder", number: 4.5 }, "Third Floor", positions, users, 0)!;
+    expect(previewSides(ou).map((s) => s.label)).toEqual(["OVER 4.5", "UNDER 4.5"]);
+    const multi = buildPreview(
+      { ...open, subjectId: null, kind: "multi", options: [{ id: "a", uid: null, label: "Ben" }, { id: "b", uid: null, label: "Sam" }] },
+      "Third Floor",
+      [pos("maya", "a", 10), pos("jake", "a", 5), pos("nora", "b", 20)],
+      users,
+      0
+    )!;
+    expect(previewSides(multi)).toEqual([
+      { label: "Ben", people: 2, total: 15 },
+      { label: "Sam", people: 1, total: 20 },
+    ]);
+  });
+
+  it("has the punishment when there is one", () => {
+    expect(buildPreview({ ...open, punishment: "Loser buys the pizza" }, "Third Floor", positions, users, 3)?.punishment).toBe("Loser buys the pizza");
+    expect(buildPreview(open, "Third Floor", positions, users, 3)).not.toHaveProperty("punishment");
   });
 
   it("never has stakes, the creator, or anything anyone said", () => {
@@ -1000,13 +1372,14 @@ describe("info line wording (the same words everywhere)", () => {
     expect(statusLine(call, DAY, 2 * DAY - HOUR, "Maya Lee")).toBe("Picks closed · settles in 1d");
     expect(statusLine(call, DAY, 3 * DAY + HOUR, "Maya Lee")).toBe("Waiting on Maya to settle");
     expect(statusLine({ ...call, status: "resolved", outcome: "no" }, DAY, 4 * DAY, "Maya Lee")).toBe("Settled · NO");
+    expect(statusLine({ ...call, status: "resolved", outcome: "no", settledEarly: true }, DAY, 4 * DAY, "Maya Lee")).toBe("Settled early · NO");
   });
 
   it("results say Called it or Missed, with tokens as profit", () => {
     const won = { stake: 10, result: { tokenChange: 30, gloryChange: 12, won: true } };
     expect(resultLine(won, false)).toBe("Called it. +12 Glory, +20 tokens");
     expect(resultLine({ stake: 10, result: { tokenChange: 0, gloryChange: -5, won: false } }, false)).toBe("Missed. −5 Glory, −10 tokens");
-    expect(resultLine({ ...won, onSelf: true, result: { ...won.result, gloryChange: 0 } }, false)).toBe("Called it on yourself. +20 tokens");
+    expect(resultLine({ ...won, result: { ...won.result, gloryChange: 0, onSelf: true } }, false)).toBe("Called it on yourself. +20 tokens");
   });
 });
 
@@ -1049,7 +1422,6 @@ describe("record stats: best win and streak", () => {
 
 describe("what the bell says", () => {
   it("only the important stuff, in plain words", () => {
-    expect(tokensText(50)).toBe("+50 tokens for today");
     expect(settledText("Jake skips class", { won: true, tokenChange: 30 }, 10, 12)).toBe("Called it: Jake skips class · +12 Glory, +20 tokens");
     expect(settledText("Jake skips class", { won: false, tokenChange: 0 }, 10, -5)).toBe("Missed: Jake skips class · −5 Glory, −10 tokens");
     expect(settledText("Riley naps", { won: true, tokenChange: 50, onSelf: true }, 15, 0)).toBe("Called it on yourself: Riley naps · +35 tokens");
@@ -1317,7 +1689,7 @@ describe("Plus and the free Plus call", () => {
 });
 
 // ---------- over/under calls ----------
-import { buildOptions, isHalfNumber, kindOf, settleLabel, sideHint, sideName, sidesOf, stepNumber, validateKind } from "./kinds";
+import { buildOptions, isHalfNumber, kindOf, PUSH, settleLabel, sideHint, sideName, sidesOf, stepNumber, validateKind } from "./kinds";
 import { disputeSideFor, flippedSide, isValidVote } from "./disputes";
 import { isAbout } from "./resolve";
 

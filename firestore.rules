@@ -22,13 +22,21 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
     }
 
-    // a chat message with some text, up to 500 characters
-    function isTextMessage(m) {
-      return m.keys().hasOnly(["kind", "uid", "text", "createdAt"])
+    // a chat message with some text, up to 500 characters. it can @mention up to 10 people:
+    // only members of this arena, and never yourself (src/lib/chat.ts works out the list)
+    function isTextMessage(m, arenaId) {
+      return m.keys().hasOnly(["kind", "uid", "text", "createdAt", "mentions"])
         && m.kind == "text"
         && m.text is string
         && m.text.size() > 0
-        && m.text.size() <= 500;
+        && m.text.size() <= 500
+        && (!("mentions" in m) || (
+          m.mentions is list
+          && m.mentions.size() > 0
+          && m.mentions.size() <= 10
+          && m.mentions.hasOnly(get(/databases/$(database)/documents/arenas/$(arenaId)).data.memberIds)
+          && !(request.auth.uid in m.mentions)
+        ));
     }
 
     // a link to one of GIPHY's own images, so nobody can post a random picture
@@ -36,7 +44,7 @@ service cloud.firestore {
       return url is string && url.size() <= 500 && url.matches("https://(media[0-9]?|i)[.]giphy[.]com/[^ ]+");
     }
 
-    // a GIF in the chat (the shape is Gif in src/lib/gifs.ts)
+    // a GIF in the chat (the shape is Gif in src/lib/gifs.ts). Plus only
     function isGifMessage(m) {
       return m.keys().hasOnly(["kind", "uid", "gif", "createdAt"])
         && m.kind == "gif"
@@ -48,7 +56,8 @@ service cloud.firestore {
         && isGiphyUrl(m.gif.still)
         && m.gif.width is int && m.gif.width > 0 && m.gif.width <= 1000
         && m.gif.height is int && m.gif.height > 0 && m.gif.height <= 1000
-        && m.gif.title is string && m.gif.title.size() <= 200;
+        && m.gif.title is string && m.gif.title.size() <= 200
+        && hasPlus();
     }
 
     // a photo in the chat. the file has to be one you uploaded to this arena's folder in storage
@@ -153,7 +162,7 @@ service cloud.firestore {
         allow create: if inArena(arenaId)
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.createdAt == request.time
-          && (isTextMessage(request.resource.data) || isGifMessage(request.resource.data) || isPhotoMessage(request.resource.data, arenaId)
+          && (isTextMessage(request.resource.data, arenaId) || isGifMessage(request.resource.data) || isPhotoMessage(request.resource.data, arenaId)
             || isTauntMessage(request.resource.data) || isEmoteMessage(request.resource.data));
         allow update: if false;
         allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind in ["text", "gif", "photo", "taunt", "emote"];
