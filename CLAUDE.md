@@ -29,9 +29,10 @@ Never use gambling words in anything a user sees. Say "call" or "prediction", no
 Calls
 - Free text plus a yes/no side. Tagged with a subject, either a person or a plain label like "the weather".
 - You can't make a call about yourself (checked on the server too), but you can pick a side on a call about you, either side.
-  - That pick is marked `onSelf` by the server. It wins or loses tokens like anyone's (its tokens are in the pot), but it never changes the subject's Glory (0 both ways), never moves their rank, and doesn't count toward their wins or calls, so it doesn't touch the leaderboard score.
+  - That pick is marked `onSelf` by the server. By default it counts like anyone's: tokens, Glory, rank, wins and calls (`selfGlory` on the call, on for every new call).
+  - Make a call has a checkbox, "No Glory for picks on yourself", shown when the call is about a person. Ticked (`selfGlory: false`), the subject's pick only wins or loses tokens (its tokens are in the pot): 0 Glory both ways, no rank change, and it doesn't count toward their wins, calls, streak, or leaderboard score. Calls from before this was a choice don't have `selfGlory` and work that way too. `tokensOnly` in `src/lib/resolve.ts` says which it is, and a tokens-only result has `onSelf` on its payout.
   - Everyone else is settled exactly like normal. The subject's pick even counts toward other people's contrarian share.
-  - Wherever picks are listed, an "On yourself" tag sits next to it. The called-out card says "Picks on yourself win tokens, not Glory."
+  - Wherever picks are listed, an "On yourself" tag sits next to it. When Glory is off for it, the called-out card and the pick box say "Picks on yourself win tokens, not Glory, on this call."
 - The subject of a call can delete it.
 - Deadline presets: tonight, this week, this month, or a custom date and time (the time starts at 11:59pm, like the presets).
 - When picks close is chosen on Make a call: Halfway (the default), Right before (at the settle time), or a time they pick. It's saved on the call as `closesAt` when it's posted and never changes. It can't be after the settle time, and picks stay open at least 5 minutes. Calls from before this was a choice close halfway.
@@ -40,7 +41,7 @@ Calls
 Kinds of calls (`src/lib/kinds.ts`, `kind` on the call, missing means yes/no)
 - Yes or no: the normal one.
 - Over/under (Plus): what's being counted, plus a number that always ends in .5 (set with − and +) so there's no tie. OVER is saved as "yes" and UNDER as "no", so the pot, multipliers, Glory, settling, and disputes are exactly yes/no. Everywhere a side shows it says OVER / UNDER, with "5 or more" / "4 or fewer" where there's room. The number is labeled "THE NUMBER" (never "line"). Settle buttons say "It went over" / "It went under".
-- Multiple choice (Plus): a question plus 2 to 4 options. An option is a person in the arena (their face) or short text up to 30 characters (the warm #8C6A2E circle). Each option is saved with an id ("a" to "d") and a label, and a pick's side is the option id. It's not about one subject, so cards show who made it. You can't be an option on your own call, and a person who's an option counts like a subject: they can take it down, and their own pick is `onSelf` (tokens only).
+- Multiple choice (Plus): a question plus 2 to 4 options. An option is a person in the arena (their face) or short text up to 30 characters (the warm #8C6A2E circle). Each option is saved with an id ("a" to "d") and a label, and a pick's side is the option id. It's not about one subject, so cards show who made it. You can't be an option on your own call, and a person who's an option counts like a subject: they can take it down, and their own pick is `onSelf` (counts for Glory unless the creator turned that off).
   - Pot math is the same rule: everyone on the winning option splits the losers' tokens by stake, each option's return is pot ÷ that option's total, an empty option says "be first", and if nobody picked the winner the pot disappears. contrarian = share of other players on a different option.
   - Settling is a sheet: pick which option happened, or "Push (none of them, refund everyone)", then the normal confirm step. (Older calls were voided as `didnt_happen` for this. The app now sends a push, and the server still treats the old `"none"` as a push.)
   - A dispute names the option the disputer thinks won (`disputeSide` on the call). The arena votes between the creator's result and that one, same majority and tie rules. On yes/no and over/under `disputeSide` is always the other side.
@@ -90,7 +91,7 @@ Glory
 - contrarian = share of other players who picked the opposite side (0 to 1)
 - stakeFactor = stake / 50, capped at 2
 - Kept to one decimal place, so tiny stakes still win and lose a little
-- A pick on a call about yourself gets 0 Glory either way (see Calls)
+- A pick on a call about yourself counts for Glory like anyone's, unless the creator turned that off for the call (then 0 either way, see Calls)
 - Leaderboard score = glory x (wins + 5) / (calls + 10), all time
 
 Colosseum Plus (`src/lib/plus.ts`)
@@ -122,10 +123,10 @@ Screens and navigation
 - Bottom nav: Home · Record · + · Arenas · Chat. The + is the raised gold button in the middle, and the active tab gets a small gold bar under it. Chat is a placeholder for now. `/leaderboard` redirects to `/arenas`.
 - Home, Record, and Arenas share a header (`AppHeader`): the logo, the tokens pill, and the bell.
 - Home is what's going on right now, in this order, with empty sections hidden: the rank strip (opens Record), Settle it (your calls past their deadline, "It happened" / "It didn't" with the confirm step on the card), Called out, Open calls (with "Pick a side"), Vote, and Waiting on results (compact rows of open calls you picked; tapping one opens a bottom sheet). Finished results live on Record, not Home.
-- Record (`/record`, someone else's at `/record/{uid}`): rank, Glory over time (a chart with a dashed line at the next rank), wins–losses with % right, best win, streak, and the settled list. Picks on yourself never count in the stats. Tapping any avatar or name in the app opens that person's Record.
+- Record (`/record`, someone else's at `/record/{uid}`): rank, Glory over time (a chart with a dashed line at the next rank), wins–losses with % right, best win, streak, and the settled list. Tokens-only picks on yourself never count in the stats. Tapping any avatar or name in the app opens that person's Record.
   - You see someone's picks only in arenas you share with them, enforced by the rules on positions (`arenaId` has to be one of your arenas). That query (`uid ==` them, `arenaId in` your shared arenas) needs the positions (uid, arenaId) collection group index in `firestore.indexes.json`. The emulator doesn't check indexes, so a test in `game.test.ts` makes sure it's there. With no arena in common you only see their public profile: rank, Glory, stats, and the Glory chart.
   - `profiles/{uid}` (public profile) and `profiles/{uid}/glory` (a snapshot whenever Glory changes) are written only by Cloud Functions. Best win and streak live on the player record too.
-- Arenas: the arena switcher, members and call count, a Settings sheet (rename and remove people for whoever made it, leave, new arena), the podium and standings, and the arena's history (every call, with your Glory change, "Sat out", or "Refunded", and nothing for picks on yourself).
+- Arenas: the arena switcher, members and call count, a Settings sheet (rename and remove people for whoever made it, leave, new arena), the podium and standings, and the arena's history (every call, with your Glory change, "Sat out", or "Refunded", and nothing for tokens-only picks on yourself).
 - The bell: `users/{uid}/notifications`, written only by Cloud Functions, for a call you were in settling (or a vote changing it), rank up or down, the on-the-line warning, "Your free Plus call is back" (`plus_back`), and "You made Champion · The laurel is unlocked for your avatar" (`gear_unlocked`, the first time `peakRank` reaches Champion or Legend, which opens the avatar builder), and "Maya mentioned you in Third Floor: …" (`mention`, with `arenaId`, which opens that arena's chat). Nothing else goes in it. `announcements` are written by hand in the console and everyone signed in can read them. Players can only mark their own notifications read and save when they last read announcements (`users/{uid}/bell/state`).
 
 Result moment

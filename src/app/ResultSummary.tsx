@@ -55,7 +55,7 @@ export default function ResultSummary({
       )}
 
       {/* a pick on yourself only ever moves tokens */}
-      {gloryChange !== null && mine?.onSelf && (
+      {gloryChange !== null && mine?.result?.onSelf && (
         <p className="result-summary-mine">
           <span className={`big-number ${won ? "win" : "loss"}`}>{tokenLine}</span>
           <span className="result-summary-tokens">
@@ -63,7 +63,7 @@ export default function ResultSummary({
           </span>
         </p>
       )}
-      {gloryChange !== null && !mine?.onSelf && (
+      {gloryChange !== null && !mine?.result?.onSelf && (
         <p className="result-summary-mine">
           <span className={`big-number ${won ? "win" : "loss"}`}>
             {gloryChange >= 0 ? "+" : "−"}

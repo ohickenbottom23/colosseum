@@ -42,7 +42,7 @@ export function tokenProfit(n: number): string {
 // how a finished call went for you, in plain words. tokens are shown as profit (what you got
 // minus what you put in), so a refund is "no tokens won or lost"
 export function resultLine(
-  mine: { stake: number; onSelf?: boolean; result?: { tokenChange: number; gloryChange: number; won: boolean } },
+  mine: { stake: number; result?: { tokenChange: number; gloryChange: number; won: boolean; onSelf?: boolean } },
   voided: boolean
 ): string {
   const result = mine.result;
@@ -54,7 +54,7 @@ export function resultLine(
   const how = result.won ? "Called it" : "Missed";
   if (mine.stake === 0) return `${how}, with nothing on it`;
   // a pick on yourself only ever moves tokens
-  if (mine.onSelf) return `${how} on yourself. ${tokenProfit(profit)}`;
+  if (result.onSelf) return `${how} on yourself. ${tokenProfit(profit)}`; // tokens only
   if (result.won) return `${how}. +${formatGlory(result.gloryChange)} Glory, ${tokenProfit(profit)}`;
   return `${how}. −${formatGlory(-result.gloryChange)} Glory, ${tokenProfit(profit)}`;
 }
@@ -136,7 +136,7 @@ export function settleSummary(call: Prediction, positions: Position[], outcome: 
   if (outcome === PUSH) return "Nobody wins or loses. Everyone gets their tokens back, and nobody's Glory moves.";
 
   const tokens = (n: number) => `${n} ${n === 1 ? "token" : "tokens"}`;
-  const payouts = settle(positions, outcome)
+  const payouts = settle(positions, outcome, !!call.selfGlory)
     .filter((p) => (positions.find((x) => x.uid === p.uid)?.stake ?? 0) > 0)
     // people losing tokens first, then people getting them back, you last in each
     .sort((a, b) => Number(a.won) - Number(b.won) || Number(a.uid === myUid) - Number(b.uid === myUid));

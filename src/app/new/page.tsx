@@ -83,6 +83,7 @@ function NewCallForm() {
   const [shareAfter, setShareAfter] = useState(true);
   const [repeat, setRepeat] = useState(false); // Plus: post a fresh copy every week
   const [punishment, setPunishment] = useState(""); // Plus: what whoever gets it wrong has to do
+  const [noSelfGlory, setNoSelfGlory] = useState(false); // ticked: picks on yourself only win tokens
   const [exampleSeed] = useState(() => Math.random()); // picks whose name goes in the example, once
   const [error, setError] = useState("");
   const [posting, setPosting] = useState(false);
@@ -252,6 +253,8 @@ function NewCallForm() {
         ...(kind === "overUnder" ? { number } : {}),
         ...(repeat && player?.plusOwned ? { repeat: true } : {}),
         ...(punishment.trim() && player?.plusOwned ? { punishment: punishment.trim() } : {}),
+        // picks on yourself count for Glory unless the box is ticked
+        selfGlory: !noSelfGlory,
         ...(kind === "multi" ? { options: options.map((o) => (o.uid ? { uid: o.uid } : { text: o.text })) } : {}),
       });
       id = res.data.id;
@@ -452,6 +455,14 @@ function NewCallForm() {
             />
           )}
         </div>
+        )}
+
+        {/* the person it's about can pick a side too. by default that counts for Glory like anyone's */}
+        {((kind !== "multi" && subjectId && subjectId !== "other") || (kind === "multi" && options.some((o) => o.uid))) && (
+          <label className="check-row">
+            <input type="checkbox" checked={noSelfGlory} onChange={(e) => setNoSelfGlory(e.target.checked)} />
+            <span>No Glory for picks on yourself (the person it&apos;s about only wins or loses tokens)</span>
+          </label>
         )}
 
         <div className="field">

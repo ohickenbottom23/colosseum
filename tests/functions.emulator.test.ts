@@ -648,7 +648,7 @@ async function userStats(uid: string) {
 }
 
 describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
-  it("is marked, moves your tokens, and never your Glory or record", async () => {
+  it("with Glory turned off by the creator: marked, moves your tokens, and never your Glory or record", async () => {
     const { arenaId, maya, jake } = await setUp(); // maya's setUp call holds 10 of her tokens
     const made = await callFunction("createCall", maya.token, {
       arenaId,
@@ -657,6 +657,7 @@ describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
       deadline: Date.now() + DAY,
       side: "yes",
       stake: 10,
+      selfGlory: false,
     });
     const callId = made.result.id as string;
     expect(await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 20 })).toEqual({ result: { ok: true } });
@@ -682,6 +683,33 @@ describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
     const result = (await readDoc(`predictions/${callId}/positions/${jake.uid}`)).fields.result.mapValue.fields;
     expect(result.onSelf.booleanValue).toBe(true);
     expect(Number(result.gloryChange.integerValue ?? result.gloryChange.doubleValue)).toBe(0);
+  });
+
+  it("by default it counts like anyone's: Glory, a win, and a played call", async () => {
+    const { arenaId, maya, jake } = await setUp();
+    const made = await callFunction("createCall", maya.token, {
+      arenaId,
+      text: "Jake goes to the gym 4 times",
+      subjectId: jake.uid,
+      deadline: Date.now() + DAY,
+      side: "yes",
+      stake: 10,
+    });
+    const callId = made.result.id as string;
+    expect((await readDoc(`predictions/${callId}`)).fields.selfGlory.booleanValue).toBe(true);
+    await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 10 });
+    const before = await userStats(jake.uid);
+    await setDeadline(callId, Date.now() - 60 * 1000);
+    await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
+
+    // jake was right about himself, alone against maya: 50 x 1.2 x 0.2 = 12 Glory
+    const after = await userStats(jake.uid);
+    expect(after.glory).toBeCloseTo(before.glory + 12, 5);
+    expect(after.wins).toBe(before.wins + 1);
+    expect(after.calls).toBe(before.calls + 1);
+    const pick = (await readDoc(`predictions/${callId}/positions/${jake.uid}`)).fields;
+    expect(pick.onSelf.booleanValue).toBe(true); // still tagged as on himself
+    expect(pick.result.mapValue.fields.onSelf).toBeUndefined(); // but not tokens only
   });
 
   it("you still can't make a call about yourself", async () => {
@@ -781,9 +809,9 @@ describe("records, profiles and the bell", { timeout: 60000 }, () => {
     expect(jake.find((n) => n.type === "rank_up")?.text).toBe("You ranked up to Gladiator");
   });
 
-  it("a pick on yourself doesn't touch the streak or best win", async () => {
+  it("a tokens-only pick on yourself doesn't touch the streak or best win", async () => {
     const { arenaId, maya, jake } = await setUp();
-    const made = await callFunction("createCall", maya.token, { arenaId, text: "Jake naps", subjectId: jake.uid, deadline: Date.now() + DAY, side: "yes", stake: 10 });
+    const made = await callFunction("createCall", maya.token, { arenaId, text: "Jake naps", subjectId: jake.uid, deadline: Date.now() + DAY, side: "yes", stake: 10, selfGlory: false });
     const callId = made.result.id as string;
     await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 20 });
     await setDeadline(callId, Date.now() - 60 * 1000);

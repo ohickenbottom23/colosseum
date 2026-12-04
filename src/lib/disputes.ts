@@ -74,7 +74,7 @@ export function disputeResult(call: Prediction): "upheld" | "flipped" {
 
 // everyone's payouts once the vote changes the result to the disputer's side
 export function payoutsAfterFlip(positions: Position[], call: Prediction): Payout[] {
-  return settle(positions, flippedSide(call));
+  return settle(positions, flippedSide(call), !!call.selfGlory);
 }
 
 // take back what the first result did to someone, then apply the flipped one.

@@ -294,8 +294,8 @@ function RecordRow({ row, now, creatorName }: { row: Row; now: number; creatorNa
           ) : (
             <>
               {/* a pick on yourself never moves Glory (and nothing on it moves nothing), so that's a gray 0 */}
-              <span className={pick.onSelf || gloryMoved === 0 ? "record-glory zero" : `record-glory ${tone}`}>
-                {pick.onSelf || gloryMoved === 0 ? "0" : `${gloryMoved > 0 ? "+" : "−"}${formatGlory(Math.abs(gloryMoved))}`}
+              <span className={result.onSelf || gloryMoved === 0 ? "record-glory zero" : `record-glory ${tone}`}>
+                {result.onSelf || gloryMoved === 0 ? "0" : `${gloryMoved > 0 ? "+" : "−"}${formatGlory(Math.abs(gloryMoved))}`}
               </span>
               <span className="record-tokens">{tokenProfit(result.tokenChange - pick.stake)}</span>
             </>

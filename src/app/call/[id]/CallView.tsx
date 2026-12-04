@@ -174,9 +174,10 @@ export default function CallView() {
   // what you'd get if you're right, recalculated as you type a stake
   const amount = Number(stake);
   const validStake = !!player && Number.isInteger(amount) && amount >= 1 && amount <= player.tokens;
-  // a pick on a call about yourself wins tokens, never Glory
+  // a pick on a call about yourself counts for Glory like anyone's, unless the creator turned that off
   const isSelf = isAbout(call, authUser.uid);
-  const preview = side && validStake ? previewIfRight(positions, authUser.uid, side, amount, isSelf) : null;
+  const selfTokensOnly = isSelf && !call.selfGlory;
+  const preview = side && validStake ? previewIfRight(positions, authUser.uid, side, amount, isSelf, !!call.selfGlory) : null;
 
   // what each side returns. once you've typed a stake it counts yours, like the real thing would
   const myStake = validStake ? { uid: authUser.uid, stake: amount } : undefined;
@@ -191,7 +192,7 @@ export default function CallView() {
 
   // would this pick rank you up if you're right, or drop you if you're wrong?
   const outlook =
-    preview && player && !isSelf
+    preview && player && !selfTokensOnly
       ? rankOutlook(
           { glory: player.glory, rankTier: player.rankTier ?? tierForGlory(player.glory), onTheLine: player.onTheLine ?? false },
           amount,
@@ -517,11 +518,11 @@ export default function CallView() {
                   <span className="estimate-unit">Tokens</span>
                 </div>
                 <div>
-                  <span className="big-number glory">{isSelf ? "0" : `+${formatGlory(preview.gloryChange)}`}</span>
+                  <span className="big-number glory">{selfTokensOnly ? "0" : `+${formatGlory(preview.gloryChange)}`}</span>
                   <span className="estimate-unit">Glory</span>
                 </div>
               </div>
-              {isSelf && <p className="outlook">Picks on yourself win tokens, not Glory.</p>}
+              {selfTokensOnly && <p className="outlook">Picks on yourself win tokens, not Glory, on this call.</p>}
               {outlook?.upTo && <p className="outlook up">Ranks you up to {outlook.upTo}</p>}
               {outlook?.dropTo && <p className="outlook drop">Lose this and you drop to {outlook.dropTo}</p>}
               <p className="small-left">Estimate. It changes as more people pick a side.</p>

@@ -77,6 +77,7 @@ export interface Prediction {
   number?: number; // over/under: the number, always ending in .5
   options?: CallOption[]; // multiple choice: 2 to 4 options
   punishment?: string; // Plus: what the people who get it wrong have to do, up to 80 characters
+  selfGlory?: boolean; // picks on yourself win and lose Glory like anyone's. on unless the creator turns it off (missing on older calls = off)
   deadline: number;
   status: PredictionStatus;
   outcome: Side | null;
@@ -102,7 +103,7 @@ export interface Position {
   arenaId: string; // copied from the call so the rules can check membership cheaply
   side: Side;
   stake: number;
-  onSelf?: boolean; // the person the call is about picked a side on it: tokens only, never Glory or record
+  onSelf?: boolean; // the person the call is about picked a side on it (tokens only if the call has selfGlory off)
   createdAt: number;
   result?: Payout; // filled in when the call is settled or voided
   rankResult?: RankResult; // filled in when the call is settled (not voided), for the result screen
@@ -125,7 +126,7 @@ export interface Payout {
   gloryChange: number;
   won: boolean;
   multiplier?: number | null; // their side's multiplier when it settled ("1.8x"), missing on older results
-  onSelf?: boolean; // a pick on a call about yourself. 0 Glory and it doesn't count toward your record
+  onSelf?: boolean; // tokens only: a pick on yourself on a call with selfGlory off. 0 Glory and it doesn't count toward your record
 }
 
 // a reaction on a call or a chat message: predictions/{id}/reactions/{uid}_{type} or

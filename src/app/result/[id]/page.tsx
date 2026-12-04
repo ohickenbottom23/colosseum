@@ -132,8 +132,8 @@ export default function ResultPage() {
 
       <div className="card result-card">
         <div className="result-card-top">
-          {/* a pick on yourself only moves tokens, so that's the big number. otherwise it's Glory */}
-          {mine.onSelf ? (
+          {/* a tokens-only pick on yourself only moves tokens, so that's the big number. otherwise it's Glory */}
+          {mine.result.onSelf ? (
             <div>
               <span className={`big-number result-glory ${won ? "win" : "loss"}`}>{tokenProfit(profit).replace(/ tokens?$/, "")}</span>
               <span className="estimate-unit">Tokens</span>
@@ -166,7 +166,7 @@ export default function ResultPage() {
             {next.nextName && !rank.onTheLine && <> · {next.toGo} to {next.nextName}</>}
           </span>
           <span>
-            {mine.onSelf ? (
+            {mine.result.onSelf ? (
               <strong>Tokens, not Glory</strong>
             ) : mine.stake === 0 ? (
               <strong>No tokens on this one</strong>

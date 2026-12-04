@@ -367,6 +367,8 @@ export const createCall = onCall(callable, async (request) => {
       resolvedAt: null,
     };
     if (kind === "overUnder") prediction.number = number;
+    // picks on yourself win and lose Glory like anyone's, unless the creator ticked the box to turn it off
+    prediction.selfGlory = data.selfGlory !== false;
     // Plus: a punishment for whoever gets it wrong (the free Plus call doesn't cover it)
     if (call.punishment) {
       if (!user.plusOwned) throw new HttpsError("permission-denied", "Punishments need Plus");
@@ -684,19 +686,19 @@ function finishCall(
       callId: ref.id,
       outcome: callUpdate.outcome,
       byVote: false,
-      results: settledLines(call.positions, payouts, call.users),
+      results: settledLines(payouts, call.users),
     });
   }
 }
 
 // one line per person on a settled card: did they call it, and how much their Glory moved
-function settledLines(positions: Position[], payouts: Payout[], users: Map<string, User>) {
+// onSelf here means tokens only (a pick on yourself with Glory turned off)
+function settledLines(payouts: Payout[], users: Map<string, User>) {
   return payouts.map((payout) => {
     const user = users.get(payout.uid);
-    const position = positions.find((p) => p.uid === payout.uid);
     // what really moved (rounded to one decimal, like everywhere else)
     const moved = user && !payout.onSelf ? applyGlory(user.glory, payout.gloryChange) - user.glory : 0;
-    return { uid: payout.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!position?.onSelf };
+    return { uid: payout.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!payout.onSelf };
   });
 }
 
@@ -753,7 +755,7 @@ export const resolveCall = onCall(callable, async (request) => {
       return "resolved";
     }
 
-    const payouts = settle(call.positions, outcome as Side);
+    const payouts = settle(call.positions, outcome as Side, !!call.prediction.selfGlory);
     finishCall(tx, ref, call, payouts, true, { status: "resolved", outcome: outcome as Side, ...early });
     return "resolved";
   });
@@ -856,8 +858,8 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
     const payout = payouts.find((p) => p.uid === position.uid)!;
     const rank = updates.get(position.uid);
     const before = call.users.get(position.uid);
-    const moved = !position.onSelf && rank && before ? Number(rank.glory) - before.glory : 0;
-    return { uid: position.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!position.onSelf };
+    const moved = !payout.onSelf && rank && before ? Number(rank.glory) - before.glory : 0;
+    return { uid: position.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!payout.onSelf };
   });
   postToChat(tx, prediction.arenaId, { kind: "settled", uid: creatorId, callId: ref.id, outcome, byVote: true, results });
 }
@@ -981,6 +983,7 @@ async function postRepeat(ref: DocumentReference): Promise<boolean> {
     if (old.number !== undefined) copy.number = old.number;
     if (old.options) copy.options = old.options;
     if (old.punishment) copy.punishment = old.punishment;
+    if (old.selfGlory !== undefined) copy.selfGlory = old.selfGlory;
     // the creator's pick on the copy is the same side or option, at 0 tokens
     const side = (pickSnap.data() as Position | undefined)?.side ?? sidesOf(old)[0];
     tx.set(copyRef, copy);

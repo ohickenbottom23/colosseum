@@ -4,7 +4,7 @@ import { useState } from "react";
 import SidePill from "./ui/SidePill";
 import Link from "next/link";
 import { formatGlory, shortTime, tokenProfit } from "@/format";
-import { settle } from "@/lib/resolve";
+import { settle, tokensOnly } from "@/lib/resolve";
 import { Position, Prediction } from "@/lib/types";
 import { CallRing, SelfTag } from "./ui/SplitRing";
 import { Face } from "./ui/Avatar";
@@ -34,7 +34,9 @@ export default function WaitingList({
   const positions = call ? positionsByCall[call.id] ?? [] : [];
   const mine = positions.find((p) => p.uid === myUid);
   // what you'd get if it settles your way, with everyone's picks as they are now
-  const ifRight = call && mine ? settle(positions, mine.side).find((p) => p.uid === myUid) : null;
+  const ifRight = call && mine ? settle(positions, mine.side, !!call.selfGlory).find((p) => p.uid === myUid) : null;
+  // a pick on yourself only wins tokens if the creator turned off Glory for those
+  const mineTokensOnly = !!call && !!mine && tokensOnly(call, mine);
 
   return (
     <>
@@ -71,12 +73,12 @@ export default function WaitingList({
                     <span className="estimate-unit">Tokens</span>
                   </div>
                   <div>
-                    <span className="big-number glory">{mine.onSelf ? "0" : `+${formatGlory(ifRight.gloryChange)}`}</span>
+                    <span className="big-number glory">{mineTokensOnly ? "0" : `+${formatGlory(ifRight.gloryChange)}`}</span>
                     <span className="estimate-unit">Glory</span>
                   </div>
                 </div>
                 <p className="small-left">
-                  {mine.onSelf ? "Picks on yourself win tokens, not Glory." : "Estimate. It changes if more people pick a side."}
+                  {mineTokensOnly ? "Picks on yourself win tokens, not Glory, on this call." : "Estimate. It changes if more people pick a side."}
                 </p>
               </div>
             )}

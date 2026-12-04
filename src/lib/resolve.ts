@@ -138,7 +138,14 @@ export function refundAll(positions: Position[]): Payout[] {
   }));
 }
 
-export function settle(positions: Position[], outcome: Side): Payout[] {
+// does this pick on yourself only win or lose tokens? only when the creator turned off Glory for
+// picks on yourself (selfGlory false, or a call from before it was a choice)
+export function tokensOnly(call: Pick<Prediction, "selfGlory">, position: Pick<Position, "onSelf">): boolean {
+  return !!position.onSelf && !call.selfGlory;
+}
+
+// selfGlory: picks on yourself settle like anyone's. off (the old way), they only move tokens
+export function settle(positions: Position[], outcome: Side, selfGlory = false): Payout[] {
   const tokenReturns = splitPot(positions, outcome);
 
   return positions.map((p) => {
@@ -147,8 +154,8 @@ export function settle(positions: Position[], outcome: Side): Payout[] {
     const multiplier = sideMultiplier(positions, p.side);
     let gloryChange;
 
-    // a pick on a call about yourself wins or loses tokens like anyone's, but never Glory
-    if (p.onSelf) {
+    // a pick on yourself with Glory turned off wins or loses tokens like anyone's, but never Glory
+    if (p.onSelf && !selfGlory) {
       return { uid: p.uid, tokenChange: tokenReturns.get(p.uid) ?? 0, gloryChange: 0, won, multiplier, onSelf: true };
     }
 
@@ -172,10 +179,10 @@ export function settle(positions: Position[], outcome: Side): Payout[] {
 // what you'd get if you picked this side and turned out right, given everyone's picks so far.
 // it runs the real settle() so the estimate always matches the real payout math.
 // it's only an estimate because more people can still pick a side
-export function previewIfRight(positions: Position[], uid: string, side: Side, stake: number, onSelf = false): Payout {
+export function previewIfRight(positions: Position[], uid: string, side: Side, stake: number, onSelf = false, selfGlory = false): Payout {
   const mine: Position = { uid, predictionId: "", arenaId: "", side, stake, onSelf, createdAt: 0 };
   const withMine = [...positions.filter((p) => p.uid !== uid), mine];
-  return settle(withMine, side).find((p) => p.uid === uid)!;
+  return settle(withMine, side, selfGlory).find((p) => p.uid === uid)!;
 }
 
 // ---------- the subject taking a call down ----------

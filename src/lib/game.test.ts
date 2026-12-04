@@ -27,6 +27,7 @@ import {
   deletePayouts,
   previewIfRight,
   isEarly,
+  tokensOnly,
 } from "./resolve";
 import { gifFromGiphy, isGiphyUrl, validateGifSearch } from "./gifs";
 import { chatPhotoSize, fitInside, photoPath } from "./photos";
@@ -850,7 +851,34 @@ describe("losing Glory", () => {
     expect(payouts.find((p) => p.uid === "maya")).toMatchObject({ won: true, gloryChange: 60 }); // everyone else picked something else
   });
 
-  it("a pick on yourself loses tokens but no Glory", () => {
+  it("a pick on yourself counts like anyone's by default (selfGlory on)", () => {
+    const positions = [pos("maya", "yes", 50), { ...pos("jake", "no", 50), onSelf: true }];
+    const jake = settle(positions, "yes", true).find((p) => p.uid === "jake")!;
+    expect(jake).toMatchObject({ won: false, gloryChange: -8.8, tokenChange: 0 });
+    expect(jake.onSelf).toBeUndefined(); // not tokens only
+    const after = playerAfter(makeUser({ glory: 120, tokens: 0, wins: 0, calls: 0, rankTier: 1, onTheLine: false }), jake, true);
+    expect(after.player).toMatchObject({ glory: 111.2, calls: 1 });
+    // and a win on yourself is a real win
+    const won = settle(positions, "no", true).find((p) => p.uid === "jake")!;
+    expect(won).toMatchObject({ won: true, gloryChange: 60 });
+  });
+
+  it("only tokens when the creator turned it off, or on calls from before it was a choice", () => {
+    expect(tokensOnly({ selfGlory: false }, { onSelf: true })).toBe(true);
+    expect(tokensOnly({}, { onSelf: true })).toBe(true); // older calls
+    expect(tokensOnly({ selfGlory: true }, { onSelf: true })).toBe(false);
+    expect(tokensOnly({ selfGlory: false }, { onSelf: false })).toBe(false);
+  });
+
+  it("a dispute flip keeps the call's setting", () => {
+    const positions = [pos("maya", "yes", 50), { ...pos("jake", "no", 50), onSelf: true }];
+    const on = payoutsAfterFlip(positions, makePrediction({ status: "resolved", outcome: "yes", selfGlory: true }));
+    expect(on.find((p) => p.uid === "jake")).toMatchObject({ won: true, gloryChange: 60 });
+    const off = payoutsAfterFlip(positions, makePrediction({ status: "resolved", outcome: "yes" }));
+    expect(off.find((p) => p.uid === "jake")).toMatchObject({ won: true, gloryChange: 0, onSelf: true });
+  });
+
+  it("a pick on yourself with Glory turned off loses tokens but no Glory", () => {
     const positions = [pos("maya", "yes", 50), { ...pos("jake", "no", 50), onSelf: true }];
     const jake = settle(positions, "yes").find((p) => p.uid === "jake")!;
     expect(jake).toMatchObject({ won: false, gloryChange: 0, tokenChange: 0, onSelf: true });
@@ -1296,7 +1324,7 @@ describe("info line wording (the same words everywhere)", () => {
     const won = { stake: 10, result: { tokenChange: 30, gloryChange: 12, won: true } };
     expect(resultLine(won, false)).toBe("Called it. +12 Glory, +20 tokens");
     expect(resultLine({ stake: 10, result: { tokenChange: 0, gloryChange: -5, won: false } }, false)).toBe("Missed. −5 Glory, −10 tokens");
-    expect(resultLine({ ...won, onSelf: true, result: { ...won.result, gloryChange: 0 } }, false)).toBe("Called it on yourself. +20 tokens");
+    expect(resultLine({ ...won, result: { ...won.result, gloryChange: 0, onSelf: true } }, false)).toBe("Called it on yourself. +20 tokens");
   });
 });
 

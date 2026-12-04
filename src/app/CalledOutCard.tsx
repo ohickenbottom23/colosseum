@@ -69,7 +69,7 @@ export default function CalledOutCard({
         )}
         <TakeDown callId={call.id} myStake={mine?.stake ?? null} label="Take it down" />
       </div>
-      {canPick && <p className="called-out-note">Picks on yourself win tokens, not Glory.</p>}
+      {canPick && !call.selfGlory && <p className="called-out-note">Picks on yourself win tokens, not Glory, on this call.</p>}
     </li>
   );
 }

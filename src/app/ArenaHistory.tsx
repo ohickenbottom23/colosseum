@@ -6,7 +6,7 @@ import { sideName } from "@/lib/kinds";
 import Link from "next/link";
 import { useCallPositions } from "@/hooks";
 import { formatGlory, statusLine } from "@/format";
-import { picksCloseAt } from "@/lib/resolve";
+import { picksCloseAt, tokensOnly } from "@/lib/resolve";
 import { joinNames } from "@/lib/chat";
 import { Position, Prediction } from "@/lib/types";
 
@@ -42,11 +42,11 @@ export default function ArenaHistory({
     return `${whose} · ${sideName(c, c.outcome)} · ${who}`;
   }
 
-  // what it did for you: Glory, "Sat out", "Refunded". picks on yourself show nothing here
+  // what it did for you: Glory, "Sat out", "Refunded". tokens-only picks on yourself show nothing here
   function mine(c: Prediction) {
     const pick = myPositions.get(c.id);
     if (!pick) return c.status === "open" ? null : <span className="history-result muted-on-cream">Sat out</span>;
-    if (pick.onSelf) return null;
+    if (tokensOnly(c, pick)) return null;
     if (c.status === "void") return <span className="history-result muted-on-cream">Refunded</span>;
     if (c.status === "open") return <SidePill call={c} side={pick.side} />;
     if (!pick.rankResult) return null;
