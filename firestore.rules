@@ -65,6 +65,27 @@ service cloud.firestore {
         && m.photo.height is int && m.photo.height > 0 && m.photo.height <= 1600;
     }
 
+    // Colosseum Plus, from your own player record (only Cloud Functions set it)
+    function hasPlus() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("plusOwned", false) == true;
+    }
+
+    // a Plus taunt card, only from the fixed list (src/lib/taunts.ts). the text is the taunt's id
+    function isTauntMessage(m) {
+      return m.keys().hasOnly(["kind", "uid", "text", "createdAt"])
+        && m.kind == "taunt"
+        && m.text in ["bowdown", "toldyou", "sitdown", "runitback", "easy", "gg"]
+        && hasPlus();
+    }
+
+    // a Plus big emote, only from the fixed list (src/lib/taunts.ts). the text is the emote's id
+    function isEmoteMessage(m) {
+      return m.keys().hasOnly(["kind", "uid", "text", "createdAt"])
+        && m.kind == "emote"
+        && m.text in ["crown", "arena", "swords", "shield", "trophy", "goat"]
+        && hasPlus();
+    }
+
     // your own arenas, from your own player record
     function myArenaIds() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.arenaIds;
@@ -126,13 +147,16 @@ service cloud.firestore {
       // only written by Cloud Functions, and nobody can edit anything
       match /messages/{messageId} {
         allow read: if inArena(arenaId);
-        // people send text, a GIF from GIPHY (only GIPHY's image links), or a photo they uploaded
+        // people send text, a GIF from GIPHY (only GIPHY's image links), or a photo they uploaded.
+        // Plus players can also send a taunt card or a big emote, only from the fixed lists
+        // (src/lib/taunts.ts). the text is the taunt's or emote's id
         allow create: if inArena(arenaId)
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.createdAt == request.time
-          && (isTextMessage(request.resource.data) || isGifMessage(request.resource.data) || isPhotoMessage(request.resource.data, arenaId));
+          && (isTextMessage(request.resource.data) || isGifMessage(request.resource.data) || isPhotoMessage(request.resource.data, arenaId)
+            || isTauntMessage(request.resource.data) || isEmoteMessage(request.resource.data));
         allow update: if false;
-        allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind in ["text", "gif", "photo"];
+        allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind in ["text", "gif", "photo", "taunt", "emote"];
 
         // reactions on a message: members only, and only your own
         match /reactions/{reactionId} {

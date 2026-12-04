@@ -1,5 +1,7 @@
 "use client";
 
+import { auth } from "@/firebase";
+
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -25,7 +27,7 @@ const NUMERALS = ["I", "II", "III", "IV", "V"];
 
 // a player's rank (the server fills this in for older players, this covers the moment before)
 const tierOf = (u: User) => u.rankTier ?? tierForGlory(u.glory);
-const faceOfUser = (u: User) => ({ uid: u.uid, name: u.displayName, photoURL: u.photoURL });
+const faceOfUser = (u: User) => ({ uid: u.uid, name: u.displayName, avatar: u.avatar });
 
 // the Arenas tab: one arena at a time. who's in it and how they rank, its settings, and every
 // call that's happened in it. reading ?arena= needs a Suspense wrapper, or Next can't build this
@@ -119,7 +121,7 @@ function Arenas() {
         <div className="just-me">
           <p>It&apos;s just you in here. Bring your people.</p>
           <ShareButton
-            url={arenaInviteUrl(window.location.origin, arena.inviteCode)}
+            url={arenaInviteUrl(window.location.origin, arena.inviteCode, auth.currentUser?.uid)}
             text={`Join ${arena.name} on Colosseum`}
             label="Invite people"
             className="main"
@@ -205,7 +207,7 @@ function Arenas() {
       {arena && !justMe && (
         <div className="arena-actions">
           <ShareButton
-            url={arenaInviteUrl(window.location.origin, arena.inviteCode)}
+            url={arenaInviteUrl(window.location.origin, arena.inviteCode, auth.currentUser?.uid)}
             text={`Join ${arena.name} on Colosseum`}
             label="Invite people"
             className="secondary"

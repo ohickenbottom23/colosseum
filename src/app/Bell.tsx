@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { doc, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "@/firebase";
-import { useBell } from "@/hooks";
+import { useBell, usePlayer } from "@/hooks";
+import Avatar from "./ui/Avatar";
 import { shortTime } from "@/format";
 import { BellIcon } from "./ui/Icons";
 import BottomSheet from "./ui/BottomSheet";
@@ -14,6 +15,7 @@ import BottomSheet from "./ui/BottomSheet";
 export default function Bell({ uid }: { uid: string }) {
   const router = useRouter();
   const { notifications, announcements, readAt, unread } = useBell(uid);
+  const me = usePlayer(uid); // for your avatar next to unlocked gear
   const [open, setOpen] = useState(false);
 
   // newest first, notifications and announcements together
@@ -38,7 +40,8 @@ export default function Bell({ uid }: { uid: string }) {
     }
     if (!n.read) await updateDoc(doc(db, "users", uid, "notifications", n.id), { read: true }).catch(() => {});
     setOpen(false);
-    router.push(n.callId ? `/call/${n.callId}` : "/record");
+    // unlocked rank gear goes straight to the avatar builder
+    router.push(n.type === "gear_unlocked" ? "/avatar" : n.callId ? `/call/${n.callId}` : "/record");
   }
 
   return (
@@ -60,6 +63,10 @@ export default function Bell({ uid }: { uid: string }) {
             <li key={row.key}>
               <button type="button" className={row.unread ? "bell-row unread" : "bell-row"} onClick={() => tap(row)}>
                 <span className="bell-dot" aria-hidden="true" />
+                {row.notification?.type === "plus_back" && <span className="bell-icon plus">PLUS</span>}
+                {row.notification?.type === "gear_unlocked" && me && (
+                  <Avatar face={{ uid, name: me.displayName, avatar: me.avatar }} size={36} />
+                )}
                 <span className="bell-text">{row.text}</span>
                 <span className="bell-time">{shortTime(Date.now() - row.at)}</span>
               </button>

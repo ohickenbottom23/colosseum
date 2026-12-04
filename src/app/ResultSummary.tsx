@@ -1,7 +1,10 @@
+import { auth } from "@/firebase";
 import Link from "next/link";
 import { callInviteUrl, formatGlory, tokenProfit } from "@/format";
 import { PickNames } from "./CallCard";
 import { SelfTag } from "./ui/SplitRing";
+import SidePill from "./ui/SidePill";
+import { sideName } from "@/lib/kinds";
 import { Arena, Position, Prediction } from "@/lib/types";
 import ShareButton from "./ShareButton";
 import AvatarStack from "./ui/AvatarStack";
@@ -38,10 +41,10 @@ export default function ResultSummary({
   return (
     <div className="result result-summary">
       <p className="label result-summary-label">
-        {call.status === "disputed" ? "Disputed" : "Settled"} · <span className={`side-pill ${call.outcome}`}>{call.outcome?.toUpperCase()}</span>
+        {call.status === "disputed" ? "Disputed" : "Settled"} · <SidePill call={call} side={call.outcome} />
       </p>
       {/* the same headline as the result screen, or just the result if you weren't in it */}
-      <h3>{!mine ? `Settled · ${call.outcome?.toUpperCase()}` : won ? "Called it." : "Not this time."}</h3>
+      <h3>{!mine ? `Settled · ${sideName(call, call.outcome)}` : won ? "Called it." : "Not this time."}</h3>
 
       {/* a pick on yourself only ever moves tokens */}
       {gloryChange !== null && mine?.onSelf && (
@@ -81,7 +84,7 @@ export default function ResultSummary({
       <div className="result-summary-actions">
         {arena && call.text && (
           <ShareButton
-            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode)}
+            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode, auth.currentUser?.uid)}
             text={won ? `Called it: ${call.text}` : `${call.text}. Settled.`}
             label="Share result"
             className="main"

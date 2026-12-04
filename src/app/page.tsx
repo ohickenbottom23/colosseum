@@ -6,7 +6,7 @@ import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/f
 import { db } from "@/firebase";
 import { useAuthUser, useCallPositions, useMyArenas, useMyPositions, usePlayer, usePlayers, useSeenResults } from "@/hooks";
 import { Prediction } from "@/lib/types";
-import { picksCloseAt } from "@/lib/resolve";
+import { isAbout, picksCloseAt } from "@/lib/resolve";
 import { canVote } from "@/lib/disputes";
 import CallCard from "./CallCard";
 import CalledOutCard from "./CalledOutCard";
@@ -18,6 +18,8 @@ import AppHeader from "./AppHeader";
 import SettleItCard from "./SettleItCard";
 import WaitingList from "./WaitingList";
 import { faceOf } from "./ui/Avatar";
+import Link from "next/link";
+import { hasFreePlusCall } from "@/lib/plus";
 
 export default function Home() {
   const { authUser, loading, setupError, granted } = useAuthUser();
@@ -114,9 +116,9 @@ export default function Home() {
     .filter((c) => c.creatorId === authUser.uid && c.deadline <= now)
     .sort((a, b) => a.deadline - b.deadline);
   // 2. calls about you
-  const calledOut = calls.filter((c) => c.subjectId === authUser.uid);
+  const calledOut = calls.filter((c) => isAbout(c, authUser.uid));
   // 3. calls you can still pick a side on
-  const openToPick = calls.filter((c) => c.subjectId !== authUser.uid && !myPositions.has(c.id) && now < picksCloseAt(c));
+  const openToPick = calls.filter((c) => !isAbout(c, authUser.uid) && !myPositions.has(c.id) && now < picksCloseAt(c));
   // 4. disputes waiting on your vote (needsVote, above)
   // 5. open calls you've picked, waiting on how they turn out
   const shown = new Set([...settleIt, ...calledOut].map((c) => c.id));
@@ -156,6 +158,20 @@ export default function Home() {
             <p className="explainer">Tokens are what you put behind a call. Glory is your record for being right.</p>
           )}
         </>
+      )}
+
+      {/* everyone gets one free Plus call to try an over/under or multiple choice call */}
+      {player && hasArenas && !player.plusOwned && hasFreePlusCall(player) && (
+        <div className="free-plus-card">
+          <span className="plus-tag">PLUS</span>
+          <div>
+            <p className="free-plus-title">You have 1 free Plus call</p>
+            <p className="free-plus-text">Try an over/under or multiple choice call on your arena</p>
+          </div>
+          <Link href="/new?kind=overUnder" className="button small">
+            Try it
+          </Link>
+        </div>
       )}
 
       {/* brand new players need an arena before anything else works */}

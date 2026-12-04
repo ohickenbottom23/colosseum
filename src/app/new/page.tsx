@@ -4,17 +4,27 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { httpsCallable } from "firebase/functions";
-import { functions } from "@/firebase";
+import { functions, auth } from "@/firebase";
 import { useAuthUser, useMyArenas, useMyPositions, usePlayer, usePlayers } from "@/hooks";
 import { closeTimeFor, DeadlinePreset, deadlineFromPreset, NewCall, validateCloseTime, validateNewCall } from "@/lib/calls";
 import { DAILY_TOKENS, MAX_CALL_TEXT, MAX_LABEL } from "@/lib/constants";
 import { canTakeSide } from "@/lib/resolve";
 import { defaultArena } from "@/lib/arenas";
 import { Prediction, Side } from "@/lib/types";
+import { CallKind, isHalfNumber, isPlusKind, OPTION_IDS, sideHint, stepNumber } from "@/lib/kinds";
+import { MAX_OPTION_TEXT, MAX_OPTIONS, MIN_OPTIONS } from "@/lib/constants";
+import { plusCallAccess } from "@/lib/plus";
+import { repeatDay } from "@/lib/repeats";
 import { callInviteUrl, dateAndClock, dayAndClock, errorText } from "@/format";
 import NewArenaForm from "../NewArenaForm";
-import Avatar from "../ui/Avatar";
+import Avatar, { faceOf } from "../ui/Avatar";
 import { CloseIcon, PlusIcon } from "../ui/Icons";
+
+const KINDS: { value: CallKind; label: string }[] = [
+  { value: "yesNo", label: "Yes or no" },
+  { value: "overUnder", label: "Over/under" },
+  { value: "multi", label: "Multiple" },
+];
 
 const PRESETS: { value: DeadlinePreset; label: string }[] = [
   { value: "tonight", label: "Tonight" },
@@ -51,6 +61,14 @@ function NewCallForm() {
 
   // "Call them out" on the leaderboard opens this with the arena and person filled in
   const [arenaId, setArenaId] = useState(params.get("arena") ?? "");
+  // what kind of call. "Try it" on the free Plus call card opens this on over/under
+  const kindParam = params.get("kind");
+  const [kind, setKind] = useState<CallKind>(kindParam === "overUnder" || kindParam === "multi" ? kindParam : "yesNo");
+  const [number, setNumber] = useState(4.5); // over/under: always ends in .5
+  // multiple choice: 2 to 4 options, each a person in the arena or your own short text
+  const [options, setOptions] = useState<{ uid: string | null; text: string }[]>([]);
+  const [addingOption, setAddingOption] = useState(false);
+  const [optionText, setOptionText] = useState("");
   const [subjectId, setSubjectId] = useState(params.get("about") ?? ""); // "" = nobody yet, "other" = a label
   const [closeOption, setCloseOption] = useState<CloseOption>("halfway");
   const [customClose, setCustomClose] = useState(""); // "2026-12-05T18:00" from the time picker
@@ -63,6 +81,7 @@ function NewCallForm() {
   const [side, setSide] = useState<Side | null>(null);
   const [stake, setStake] = useState("");
   const [shareAfter, setShareAfter] = useState(true);
+  const [repeat, setRepeat] = useState(false); // Plus: post a fresh copy every week
   const [exampleSeed] = useState(() => Math.random()); // picks whose name goes in the example, once
   const [error, setError] = useState("");
   const [posting, setPosting] = useState(false);
@@ -73,6 +92,36 @@ function NewCallForm() {
   }, [loading, authUser, router]);
 
   if (!authUser) return <main><p>Loading...</p></main>;
+
+  // over/under and multiple choice need Plus, or the free Plus call. no access opens the store
+  const access = player ? plusCallAccess(player) : null;
+  function pickKind(k: CallKind) {
+    setError("");
+    if (isPlusKind(k) && player && !access) {
+      router.push("/plus");
+      return;
+    }
+    setKind(k);
+    // the sides are different on multiple choice, so start over on your pick
+    if ((k === "multi") !== (kind === "multi")) setSide(null);
+  }
+
+  // an option's name: the person's first name, or the text
+  const optionLabel = (o: { uid: string | null; text: string }) =>
+    o.uid ? (players.find((p) => p.uid === o.uid)?.displayName ?? "Someone").split(" ")[0] : o.text;
+
+  function addOption(o: { uid: string | null; text: string }) {
+    if (options.length >= MAX_OPTIONS) return;
+    setOptions([...options, o]);
+    setOptionText("");
+    setAddingOption(false);
+    setError("");
+  }
+
+  function removeOption(i: number) {
+    setOptions(options.filter((_, j) => j !== i));
+    setSide(null); // option ids follow their place in the list, so your pick has to be picked again
+  }
 
   // the arena you picked, or until you pick, the one you used last (never one that's just you)
   const startOn = defaultArena(arenas, [...myPositions.values()]);
@@ -87,6 +136,9 @@ function NewCallForm() {
   const example = exampleFriend
     ? `${exampleFriend.displayName.split(" ")[0]} makes it to every 8am this week`
     : "The group chat picks a dinner spot by Friday";
+  const exampleCount = exampleFriend
+    ? `Flags ${exampleFriend.displayName.split(" ")[0]} pulls in Thursday's flag football game`
+    : "Texts in the group chat before noon";
 
   function pickArena(id: string) {
     setArenaId(id);
@@ -119,16 +171,24 @@ function NewCallForm() {
       return;
     }
 
+    if (kind === "multi" && (options.length < MIN_OPTIONS || options.length > MAX_OPTIONS)) {
+      setError(`Give it ${MIN_OPTIONS} to ${MAX_OPTIONS} options`);
+      return;
+    }
     const call: NewCall = {
       text,
-      // never yourself, even if a link tried to fill you in
-      subjectId: subjectId && subjectId !== "other" && subjectId !== authUser.uid ? subjectId : null,
-      subjectLabel: subjectId === "other" ? label : null,
+      // never yourself, even if a link tried to fill you in. multiple choice is about its options
+      subjectId: kind !== "multi" && subjectId && subjectId !== "other" && subjectId !== authUser.uid ? subjectId : null,
+      subjectLabel: kind !== "multi" && subjectId === "other" ? label : null,
       deadline: deadlineFromPreset(preset, new Date(), customDate, customTime),
     };
 
     // check here for a quick answer. the server checks again for real
-    const problem = validateNewCall(call, authUser.uid, Date.now());
+    if (kind === "overUnder" && !isHalfNumber(number)) {
+      setError("The number has to end in .5");
+      return;
+    }
+    const problem = validateNewCall(call, authUser.uid, Date.now(), kind);
     if (problem) {
       setError(problem);
       return;
@@ -181,7 +241,17 @@ function NewCallForm() {
     setPosting(true);
     let id: string;
     try {
-      const res = await httpsCallable<object, { id: string }>(functions, "createCall")({ ...call, arenaId: arena.id, side, stake: amount, closes: closeChoice });
+      const res = await httpsCallable<object, { id: string }>(functions, "createCall")({
+        ...call,
+        arenaId: arena.id,
+        side,
+        stake: amount,
+        closes: closeChoice,
+        kind,
+        ...(kind === "overUnder" ? { number } : {}),
+        ...(repeat && player?.plusOwned ? { repeat: true } : {}),
+        ...(kind === "multi" ? { options: options.map((o) => (o.uid ? { uid: o.uid } : { text: o.text })) } : {}),
+      });
       id = res.data.id;
     } catch (err) {
       setError(errorText(err, "Something went wrong"));
@@ -196,7 +266,7 @@ function NewCallForm() {
 
     // phones only open the share sheet right after a tap. we just waited on the server, so it
     // might refuse. if it does (or there's no share sheet), the call page shows a share button
-    const url = callInviteUrl(window.location.origin, id, arena.inviteCode);
+    const url = callInviteUrl(window.location.origin, id, arena.inviteCode, auth.currentUser?.uid);
     if (!navigator.share) {
       router.push(`/call/${id}?share=1`);
       return;
@@ -232,16 +302,48 @@ function NewCallForm() {
       )}
 
       <form onSubmit={post} className="form">
+        <div className="field">
+          <span>What kind of call?</span>
+          <div className="chips one-row kind-chips">
+            {KINDS.map((k) => (
+              <button key={k.value} type="button" className={kind === k.value ? "chip on" : "chip"} onClick={() => pickKind(k.value)}>
+                {k.label}
+                {isPlusKind(k.value) && <span className="plus-tag">PLUS</span>}
+              </button>
+            ))}
+          </div>
+          {isPlusKind(kind) && access === "free" && (
+            <p className="free-call-note">
+              Using your <strong>1 free Plus call</strong>. If the call doesn&apos;t count, you get it back.
+            </p>
+          )}
+        </div>
+
         <label className="field">
-          <span>What&apos;s your call?</span>
+          <span>{kind === "overUnder" ? "What are you counting?" : kind === "multi" ? "What's your question?" : "What's your call?"}</span>
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={MAX_CALL_TEXT}
-            rows={3}
-            placeholder={example}
+            rows={kind === "overUnder" ? 2 : 3}
+            placeholder={kind === "overUnder" ? exampleCount : kind === "multi" ? "Who leaves the party first on Friday?" : example}
           />
         </label>
+
+        {kind === "overUnder" && (
+          <div className="field">
+            <span>The number</span>
+            <div className="number-picker">
+              <button type="button" className="step" onClick={() => setNumber(stepNumber(number, -1))} aria-label="Lower">
+                −
+              </button>
+              <span className="the-number">{number}</span>
+              <button type="button" className="step" onClick={() => setNumber(stepNumber(number, 1))} aria-label="Higher">
+                +
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="field">
           <span>Which arena?</span>
@@ -260,9 +362,62 @@ function NewCallForm() {
               <PlusIcon size={18} />
             </button>
           </div>
-          {makingArena && <NewArenaForm onMade={pickArena} />}
+          {makingArena && <NewArenaForm onMade={pickArena} nested />}
         </div>
 
+        {kind === "multi" && (
+          <div className="field">
+            <div className="field-head">
+              <span>Options</span>
+              <span className="field-note">
+                {MIN_OPTIONS} to {MAX_OPTIONS}
+              </span>
+            </div>
+            <ul className="option-list">
+              {options.map((o, i) => (
+                <li key={`${o.uid ?? o.text}-${i}`}>
+                  <Avatar face={o.uid ? faceOf(o.uid, players) : { uid: `label:${o.text}`, name: o.text }} size={30} />
+                  <span className="one-line">{optionLabel(o)}</span>
+                  <button type="button" className="icon-button" onClick={() => removeOption(i)} aria-label={`Remove ${optionLabel(o)}`}>
+                    <CloseIcon size={18} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {options.length < MAX_OPTIONS && !addingOption && (
+              <button type="button" className="add-option" onClick={() => setAddingOption(true)}>
+                + Add option (a person or your own text)
+              </button>
+            )}
+            {addingOption && (
+              <div className="option-adder">
+                <div className="face-picker">
+                  {friends
+                    .filter((p) => !options.some((o) => o.uid === p.uid))
+                    .map((p) => (
+                      <button key={p.uid} type="button" className="face-choice" onClick={() => addOption({ uid: p.uid, text: "" })}>
+                        <Avatar face={{ uid: p.uid, name: p.displayName, avatar: p.avatar }} size={44} />
+                        <span>{p.displayName.split(" ")[0]}</span>
+                      </button>
+                    ))}
+                </div>
+                <div className="option-text-row">
+                  <input
+                    value={optionText}
+                    onChange={(e) => setOptionText(e.target.value)}
+                    maxLength={MAX_OPTION_TEXT}
+                    placeholder="Or your own, like Nobody"
+                  />
+                  <button type="button" className="chip" disabled={!optionText.trim()} onClick={() => addOption({ uid: null, text: optionText.trim() })}>
+                    Add
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {kind !== "multi" && (
         <div className="field">
           <span>Who&apos;s it about?</span>
           <div className="face-picker">
@@ -273,7 +428,7 @@ function NewCallForm() {
                 className={subjectId === p.uid ? "face-choice on" : "face-choice"}
                 onClick={() => setSubjectId(p.uid)}
               >
-                <Avatar face={{ uid: p.uid, name: p.displayName, photoURL: p.photoURL }} size={52} />
+                <Avatar face={{ uid: p.uid, name: p.displayName, avatar: p.avatar }} size={52} />
                 <span>{p.displayName.split(" ")[0]}</span>
               </button>
             ))}
@@ -295,6 +450,7 @@ function NewCallForm() {
             />
           )}
         </div>
+        )}
 
         <div className="field">
           <span>When does it settle?</span>
@@ -345,17 +501,67 @@ function NewCallForm() {
           {Number.isFinite(closeAt) && closeAt > deadline && <span className="error">Picks can&apos;t close after the call settles</span>}
         </div>
 
+        {/* Plus: post the same call every week. free players see it locked, and tapping opens the store */}
+        <div className="field">
+          <div className="field-head">
+            <span>Repeat</span>
+            <span className="plus-tag">PLUS</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={repeat}
+            className="repeat-row"
+            onClick={() => (player?.plusOwned ? setRepeat(!repeat) : router.push("/plus"))}
+          >
+            <span className="repeat-row-top">
+              <span>Post this call every week</span>
+              <span className={repeat ? "toggle on" : "toggle"}>
+                <span className="toggle-knob" />
+              </span>
+            </span>
+            {repeat && <span className="repeat-note">A fresh copy posts every {repeatDay(now)} at noon. Each week settles on its own.</span>}
+          </button>
+        </div>
+
+        {kind === "multi" ? (
+          <div className="field">
+            <span>Your pick</span>
+            {options.length === 0 ? (
+              <span className="settle-date">Add options to pick one</span>
+            ) : (
+              <div className="chips">
+                {options.map((o, i) => (
+                  <button
+                    key={`${o.uid ?? o.text}-${i}`}
+                    type="button"
+                    className={side === OPTION_IDS[i] ? "chip on" : "chip"}
+                    onClick={() => {
+                      setSide(OPTION_IDS[i]);
+                      setError("");
+                    }}
+                  >
+                    {optionLabel(o)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="field">
           <span>Your side</span>
           <div className="chips">
             <button type="button" className={side === "yes" ? "chip big yes on" : "chip big yes"} onClick={() => { setSide("yes"); setError(""); }}>
-              Yes
+              {kind === "overUnder" ? "Over" : "Yes"}
+              {kind === "overUnder" && <span className="sub">{sideHint({ kind, number }, "yes")}</span>}
             </button>
             <button type="button" className={side === "no" ? "chip big no on" : "chip big no"} onClick={() => { setSide("no"); setError(""); }}>
-              No
+              {kind === "overUnder" ? "Under" : "No"}
+              {kind === "overUnder" && <span className="sub">{sideHint({ kind, number }, "no")}</span>}
             </button>
           </div>
         </div>
+        )}
 
         <div className="field">
           <span>How sure are you? · {player?.tokens ?? "..."} tokens</span>

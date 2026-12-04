@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import SidePill from "./ui/SidePill";
+import { sideName } from "@/lib/kinds";
 import Link from "next/link";
 import { useCallPositions } from "@/hooks";
 import { formatGlory, statusLine } from "@/format";
@@ -36,7 +38,7 @@ export default function ArenaHistory({
     if (c.status === "open") return `${whose} · ${statusLine(c, picksCloseAt(c), now, nameOf(c.creatorId))}`;
     const right = (positionsByCall[c.id] ?? []).filter((p) => p.side === c.outcome).map((p) => first(p.uid));
     const who = right.length ? `${joinNames(right)} called it` : "Nobody called it";
-    return `${whose} · ${c.outcome?.toUpperCase()} · ${who}`;
+    return `${whose} · ${sideName(c, c.outcome)} · ${who}`;
   }
 
   // what it did for you: Glory, "Sat out", "Refunded". picks on yourself show nothing here
@@ -45,7 +47,7 @@ export default function ArenaHistory({
     if (!pick) return c.status === "open" ? null : <span className="history-result muted-on-cream">Sat out</span>;
     if (pick.onSelf) return null;
     if (c.status === "void") return <span className="history-result muted-on-cream">Refunded</span>;
-    if (c.status === "open") return <span className={`side-pill ${pick.side}`}>{pick.side.toUpperCase()}</span>;
+    if (c.status === "open") return <SidePill call={c} side={pick.side} />;
     if (!pick.rankResult) return null;
     const moved = Math.round((pick.rankResult.gloryAfter - pick.rankResult.gloryBefore) * 10) / 10;
     // nothing on it moved nothing: a gray 0

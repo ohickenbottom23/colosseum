@@ -23,9 +23,14 @@ import { CallPostedCard, DisputeCard, SettledCard } from "../ChatCards";
 import GifPicker, { GifImage } from "../GifPicker";
 import { PhotoImage, PhotoViewer, shrinkPhoto } from "../ChatPhotos";
 import { PlusIcon } from "../ui/Icons";
+import { EMOTES, emoteLabel, TAUNTS, tauntLabel } from "@/lib/taunts";
+import { REACTIONS } from "@/lib/reactions";
 
-// a message a person sent (text, a GIF, or a photo), not one of the app's cards
-const fromPerson = (m: ChatMessage) => m.kind === "text" || m.kind === "gif" || m.kind === "photo";
+// a message a person sent (text, a GIF, a photo, or a Plus taunt or emote), not one of the app's cards
+const fromPerson = (m: ChatMessage) =>
+  m.kind === "text" || m.kind === "gif" || m.kind === "photo" || m.kind === "taunt" || m.kind === "emote";
+// the messages that group into a run under one name and face (a taunt or emote always shows who sent it)
+const runsTogether = (m: ChatMessage) => m.kind === "text" || m.kind === "gif" || m.kind === "photo";
 
 // the Chat tab: one live group chat per arena. reading ?arena= needs a Suspense wrapper,
 // or Next can't build this page ahead of time
@@ -59,6 +64,7 @@ function Chat() {
   const [plusOpen, setPlusOpen] = useState(false); // the + menu: Photos and GIFs
   const [sendingPhoto, setSendingPhoto] = useState(false);
   const photoInput = useRef<HTMLInputElement>(null);
+  const [tray, setTray] = useState<"taunts" | "emotes" | "reactions" | null>(null); // the Plus tray under the input
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true); // keep following new messages unless you've scrolled up
   const userScrolled = useRef(false); // only your own scrolling (not cards filling in) can unstick it
@@ -175,6 +181,22 @@ function Chat() {
     }
   }
 
+  // a Plus taunt card or big emote. free players see them locked, and tapping one opens the store
+  async function sendExtra(kind: "taunt" | "emote", id: string) {
+    if (!uid || !arena) return;
+    if (!player?.plusOwned) {
+      router.push("/plus");
+      return;
+    }
+    setTray(null);
+    stickToBottom.current = true;
+    try {
+      await addDoc(collection(db, "arenas", arena.id, "messages"), { kind, uid, text: id, createdAt: serverTimestamp() });
+    } catch (err) {
+      setError(errorText(err, "Couldn't send that"));
+    }
+  }
+
   async function remove(m: ChatMessage) {
     if (!arena) return;
     setMenuFor(null);
@@ -240,7 +262,7 @@ function Chat() {
               const before = messages[i - 1];
               const newDay = !before || dayLabel(before.createdAt, now) !== dayLabel(m.createdAt, now);
               // a run of messages from the same person shows their name and face once
-              const startsRun = newDay || !before || before.uid !== m.uid || !fromPerson(before) || !fromPerson(m);
+              const startsRun = newDay || !before || before.uid !== m.uid || !runsTogether(before) || !runsTogether(m);
               return (
                 <div key={m.id}>
                   {newDay && <p className="chat-day">{dayLabel(m.createdAt, now)}</p>}
@@ -251,6 +273,7 @@ function Chat() {
                     myUid={authUser.uid}
                     nameOf={nameOf}
                     face={faceOf(m.uid, players)}
+                    faceFor={(u) => faceOf(u, players)}
                     startsRun={startsRun}
                     menuOpen={menuFor === m.id}
                     setMenuOpen={(open) => setMenuFor(open ? m.id : null)}
@@ -262,9 +285,59 @@ function Chat() {
             </div>
           </div>
 
+          {/* the tray: Plus taunts and emotes, and how reactions work */}
+          {tray && (
+            <div className="chat-tray">
+              <div className="chips one-row tray-tabs">
+                <button type="button" className={tray === "taunts" ? "chip on" : "chip"} onClick={() => setTray("taunts")}>
+                  Taunts <span className="plus-tag">PLUS</span>
+                </button>
+                <button type="button" className={tray === "emotes" ? "chip on" : "chip"} onClick={() => setTray("emotes")}>
+                  Emotes <span className="plus-tag">PLUS</span>
+                </button>
+                <button type="button" className={tray === "reactions" ? "chip on" : "chip"} onClick={() => setTray("reactions")}>
+                  Reactions
+                </button>
+              </div>
+              {tray === "taunts" && (
+                <div className={player?.plusOwned ? "taunt-grid" : "taunt-grid locked"}>
+                  {TAUNTS.map((t) => (
+                    <button key={t.id} type="button" className="taunt-card" onClick={() => sendExtra("taunt", t.id)}>
+                      <Avatar face={faceOf(authUser.uid, players)} size={40} />
+                      <span>{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {tray === "emotes" && (
+                <div className={player?.plusOwned ? "emote-row" : "emote-row locked"}>
+                  {EMOTES.map((e) => (
+                    <button key={e.id} type="button" className="emote-button" onClick={() => sendExtra("emote", e.id)} aria-label={e.id}>
+                      {e.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {tray === "reactions" && (
+                <div className="tray-reactions">
+                  <p>Long press any message or card to react. Anyone can.</p>
+                  <div className="emote-row small">
+                    {REACTIONS.map((r) => (
+                      <span key={r.type} className="reaction-preview">
+                        {r.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {!player?.plusOwned && tray !== "reactions" && <p className="tray-locked">Taunts and emotes come with Plus. Tap one to see it.</p>}
+            </div>
+          )}
+
           {sendingPhoto && <p className="chat-status">Sending photo...</p>}
           {/* white input bar, like iMessage: the + (Photos, GIFs) on the left, then the rounded box
-              with the gold send arrow inside it, which shows up once there's something to send */}
+              with the gold send arrow inside it, which shows up once there's something to send,
+              then the tray button for Plus taunts and emotes */}
           <form className="chat-input" onSubmit={send}>
             <div className="chat-plus-wrap">
               <button type="button" className="chat-plus" onClick={() => setPlusOpen(!plusOpen)} aria-label="Photos and GIFs" aria-expanded={plusOpen}>
@@ -324,6 +397,9 @@ function Chat() {
                 </button>
               )}
             </div>
+            <button type="button" className="chat-tray-button" onClick={() => setTray(tray ? null : "taunts")} aria-label={tray ? "Close taunts and emotes" : "Taunts and emotes"}>
+              {tray ? "✕" : "🙂"}
+            </button>
           </form>
           {error && <p className="error chat-error">{error}</p>}
           <GifPicker open={gifsOpen} onClose={() => setGifsOpen(false)} onPick={sendGif} />
@@ -344,6 +420,7 @@ function ChatRow({
   myUid,
   nameOf,
   face,
+  faceFor,
   startsRun,
   menuOpen,
   setMenuOpen,
@@ -355,6 +432,7 @@ function ChatRow({
   myUid: string;
   nameOf: (uid: string) => string;
   face: ReturnType<typeof faceOf>;
+  faceFor: (uid: string) => ReturnType<typeof faceOf>;
   startsRun: boolean;
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
@@ -401,7 +479,7 @@ function ChatRow({
   if (!isPerson) {
     return (
       <div className="chat-row card-row" {...pressEvents}>
-        {message.kind === "call" && <CallPostedCard message={message} myUid={myUid} nameOf={nameOf} />}
+        {message.kind === "call" && <CallPostedCard message={message} myUid={myUid} nameOf={nameOf} faceFor={faceFor} />}
         {message.kind === "settled" && <SettledCard message={message} myUid={myUid} nameOf={nameOf} />}
         {message.kind === "dispute" && <DisputeCard message={message} myUid={myUid} memberIds={memberIds} nameOf={nameOf} />}
         {reactions}
@@ -427,6 +505,20 @@ function ChatRow({
             {/* a long press opens reactions, so only a plain tap opens the photo */}
             <PhotoImage photo={message.photo} onOpen={() => !menuOpen && setViewing(true)} />
             {viewing && <PhotoViewer path={message.photo.path} onClose={() => setViewing(false)} />}
+          </div>
+        ) : message.kind === "taunt" ? (
+          <div className="taunt-message" {...pressEvents}>
+            <div className="taunt-card big">
+              <Avatar face={face} size={56} />
+              <span>{tauntLabel(message.text)}</span>
+            </div>
+            <p className="taunt-label">
+              <span className="plus-tag">PLUS</span> taunt
+            </p>
+          </div>
+        ) : message.kind === "emote" ? (
+          <div className="emote-message" {...pressEvents}>
+            {emoteLabel(message.text)}
           </div>
         ) : (
           <div className="chat-bubble" {...pressEvents}>

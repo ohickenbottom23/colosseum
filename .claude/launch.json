@@ -1,6 +1,12 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "dev", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 }
+    { "name": "dev", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 },
+    {
+      "name": "dev-alt-ports",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["NEXT_PUBLIC_EMULATOR_PORTS=9199,8180,5101", "npx", "next", "dev", "-p", "3100"],
+      "port": 3100
+    }
   ]
 }

@@ -586,3 +586,44 @@ describe("chat photos in storage", () => {
     await assertFails(upload("maya", "avatars/maya.jpg"));
   });
 });
+
+describe("Plus taunts and emotes in chat", () => {
+  const send = (uid: string, kind: string, text: string) =>
+    addDoc(collection(as(uid), "arenas/third/messages"), { kind, uid, text, createdAt: serverTimestamp() });
+
+  beforeEach(async () => {
+    // maya has Plus, jake doesn't
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), "users/maya"), { plusOwned: true });
+    });
+  });
+
+  it("Plus players can send taunts and emotes from the fixed lists", async () => {
+    await assertSucceeds(send("maya", "taunt", "bowdown"));
+    await assertSucceeds(send("maya", "emote", "goat"));
+  });
+
+  it("only from the lists", async () => {
+    await assertFails(send("maya", "taunt", "YOU STINK"));
+    await assertFails(send("maya", "emote", "💩"));
+    await assertFails(send("maya", "emote", "bowdown"));
+  });
+
+  it("free players can't send them", async () => {
+    await assertFails(send("jake", "taunt", "bowdown"));
+    await assertFails(send("jake", "emote", "crown"));
+    await assertSucceeds(send("jake", "text", "gg"));
+  });
+
+  it("nobody can give themselves Plus", async () => {
+    await assertFails(updateDoc(doc(as("jake"), "users/jake"), { plusOwned: true }));
+  });
+
+  it("you can delete your own taunt", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "arenas/third/messages/t1"), { kind: "taunt", uid: "maya", text: "gg", createdAt: new Date() });
+    });
+    await assertFails(deleteDoc(doc(as("jake"), "arenas/third/messages/t1")));
+    await assertSucceeds(deleteDoc(doc(as("maya"), "arenas/third/messages/t1")));
+  });
+});

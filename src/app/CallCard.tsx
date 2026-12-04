@@ -7,11 +7,14 @@ import AvatarStack from "./ui/AvatarStack";
 import { CallRing, SelfTag } from "./ui/SplitRing";
 import PersonLink from "./ui/PersonLink";
 import { CallReactions } from "./ui/Reactions";
+import { isPlusKind, kindOf } from "@/lib/kinds";
 
 // a face for whatever the call is about: the person, or the label ("the weather") as an icon
 export function subjectFace(call: Prediction, faceFor: (uid: string) => Face): Face {
   if (call.subjectId) return faceFor(call.subjectId);
-  return { uid: `label:${call.subjectLabel}`, name: call.subjectLabel ?? "?", photoURL: null };
+  // a multiple choice call isn't about one thing, so it shows who made it
+  if (!call.subjectLabel) return faceFor(call.creatorId);
+  return { uid: `label:${call.subjectLabel}`, name: call.subjectLabel ?? "?" };
 }
 
 // the faces on each side, with the "On yourself" tag by the person the call is about
@@ -30,6 +33,8 @@ export function SideFaces({
 }) {
   const yes = positions.filter((p) => p.side === "yes");
   const no = positions.filter((p) => p.side === "no");
+  // multiple choice picks aren't yes or no, and the option bars already show them
+  if (positions.some((p) => p.side !== "yes" && p.side !== "no")) return null;
   return (
     <div className="call-people">
       <span className="call-people-side">
@@ -76,6 +81,11 @@ export default function CallCard({
         <div className="call-top">
           <Avatar face={subjectFace(call, faceFor)} size={40} link />
           <div className="call-body">
+            {isPlusKind(kindOf(call)) && (
+              <p className="card-kind">
+                <span className="plus-tag">PLUS</span> {kindOf(call) === "overUnder" ? `Over/under ${call.number}` : "Multiple choice"}
+              </p>
+            )}
             <p className={call.text ? "call-text" : "call-text removed"}>{callText(call.text)}</p>
             {/* both one line, cut off with "..." rather than wrapping */}
             <p className="call-meta one-line">
@@ -89,7 +99,7 @@ export default function CallCard({
         {/* removed calls don't show who picked what */}
         {call.text && (
           <>
-            <CallRing call={call} positions={positions} now={now} />
+            <CallRing call={call} positions={positions} now={now} faceFor={faceFor} />
             <SideFaces positions={positions} faceFor={faceFor} link />
           </>
         )}

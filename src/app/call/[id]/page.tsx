@@ -5,21 +5,27 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { collection, doc, getDoc, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { db, functions } from "@/firebase";
+import { db, functions, auth } from "@/firebase";
 import Landing from "../../Landing";
 import SharedCallInvite from "../../SharedCallInvite";
 import ShareButton from "../../ShareButton";
 import TakeDown from "../../TakeDown";
 import DisputeBox from "../../DisputeBox";
 import ResultSummary from "../../ResultSummary";
-import { CallRing, SelfTag } from "../../ui/SplitRing";
+import { CallRing, ringState, SelfTag } from "../../ui/SplitRing";
+import OptionBars from "../../ui/OptionBars";
+import MultiSettleSheet from "../../MultiSettleSheet";
 import AvatarStack from "../../ui/AvatarStack";
 import Avatar, { faceOf } from "../../ui/Avatar";
-import { BackIcon } from "../../ui/Icons";
+import { BackIcon, RepeatIcon } from "../../ui/Icons";
+import { repeatDay } from "@/lib/repeats";
 import { SideFaces, subjectFace } from "../../CallCard";
 import { useAuthUser, usePlayer, usePlayers } from "@/hooks";
 import { callInviteUrl, callText, dayAndClock, formatGlory, resultLine, settleSummary, statusLine, timeLeft, voidReasonText, errorText } from "@/format";
-import { canDelete, canResolve, canTakeSide, picksCloseAt, previewIfRight } from "@/lib/resolve";
+import { canDelete, canResolve, canTakeSide, isAbout, picksCloseAt, previewIfRight } from "@/lib/resolve";
+import { isPlusKind, kindOf, settleLabel, sideHint, sideName, sidesOf } from "@/lib/kinds";
+import SidePill from "../../ui/SidePill";
+import { choiceClass, choiceStyle } from "../../ChatCards";
 import { DAILY_TOKENS, RESOLVE_WINDOW_MS } from "@/lib/constants";
 import { formatMultiplier, rankOutlook, sideMultiplier, tierForGlory } from "@/lib/ranks";
 import { Arena, Position, Prediction, PublicPreview, Side } from "@/lib/types";
@@ -55,7 +61,7 @@ export default function CallPage() {
   const [notFound, setNotFound] = useState(false);
   const [positions, setPositions] = useState<Position[]>([]);
 
-  const [side, setSide] = useState<Side | null>(sideFromLink === "yes" || sideFromLink === "no" ? sideFromLink : null);
+  const [side, setSide] = useState<Side | null>(sideFromLink); // checked against the call's sides below
   const [stake, setStake] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -64,6 +70,7 @@ export default function CallPage() {
   const [outcome, setOutcome] = useState<Side | null>(null);
   const [settleError, setSettleError] = useState("");
   const [settling, setSettling] = useState(false);
+  const [settleSheet, setSettleSheet] = useState(false); // multiple choice settles in a sheet
 
 
   // signed out: show the call from its public preview so they know what they're joining.
@@ -150,6 +157,9 @@ export default function CallPage() {
   if (!authUser || !call) return <main><p>Loading...</p></main>;
 
   const nameOf = (u: string) => players.find((p) => p.uid === u)?.displayName ?? "Someone";
+  const kind = kindOf(call);
+  // a side from a link ("?side=yes") only counts if it's really one of this call's sides
+  if (side && !sidesOf(call).includes(side)) setSide(null);
   const about = call.subjectId ? nameOf(call.subjectId) : call.subjectLabel;
   const now = Date.now();
   const mine = positions.find((p) => p.uid === authUser.uid);
@@ -162,7 +172,7 @@ export default function CallPage() {
   const amount = Number(stake);
   const validStake = !!player && Number.isInteger(amount) && amount >= 1 && amount <= player.tokens;
   // a pick on a call about yourself wins tokens, never Glory
-  const isSelf = call.subjectId === authUser.uid;
+  const isSelf = isAbout(call, authUser.uid);
   const preview = side && validStake ? previewIfRight(positions, authUser.uid, side, amount, isSelf) : null;
 
   // what each side returns. once you've typed a stake it counts yours, like the real thing would
@@ -232,7 +242,7 @@ export default function CallPage() {
         </Link>
         {call.text && arena && (
           <ShareButton
-            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode)}
+            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode, auth.currentUser?.uid)}
             text={`${call.text}. Pick a side:`}
             className="share-top"
             icon
@@ -244,9 +254,17 @@ export default function CallPage() {
       <div className="call-who">
         <Avatar face={subjectFace(call, (u) => faceOf(u, players))} size={48} link />
         <div>
-          <p className="call-who-about">
-            About {call.subjectId ? <PersonLink uid={call.subjectId}>{about}</PersonLink> : about}
-          </p>
+          {/* Plus kinds say what they are */}
+          {isPlusKind(kind) && (
+            <p className="call-kind">
+              <span className="plus-tag">PLUS</span> {kind === "overUnder" ? "Over/under" : "Multiple choice"}
+            </p>
+          )}
+          {about && (
+            <p className="call-who-about">
+              About {call.subjectId ? <PersonLink uid={call.subjectId}>{about}</PersonLink> : about}
+            </p>
+          )}
           <p className="call-who-by">
             <PersonLink uid={call.creatorId}>{nameOf(call.creatorId)}</PersonLink> made this call{arena && <> in {arena.name}</>}
           </p>
@@ -254,9 +272,21 @@ export default function CallPage() {
       </div>
 
       <p className={call.text ? "call-big" : "call-big removed"}>{callText(call.text)}</p>
+      {/* the number on an over/under */}
+      {kind === "overUnder" && call.text && (
+        <div className="number-card">
+          <span className="label">The number</span>
+          <span className="number-card-value">{call.number}</span>
+        </div>
+      )}
       {call.status === "open" && (
         <div className="call-when">
           <span className="closes one-line">{statusLine(call, closeAt, now, nameOf(call.creatorId))}</span>
+          {call.repeating && (
+            <span className="repeat-chip">
+              <RepeatIcon size={14} /> Every {repeatDay(call.repeatNextAt ?? call.createdAt)}
+            </span>
+          )}
           {now < call.deadline && <span className="settles one-line">Settles {dayAndClock(call.deadline, now)}</span>}
         </div>
       )}
@@ -266,7 +296,7 @@ export default function CallPage() {
         <div className="panel just-posted">
           <p>Your call is up. Send it to the group chat so people pick a side.</p>
           <ShareButton
-            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode)}
+            url={callInviteUrl(window.location.origin, call.id, arena.inviteCode, auth.currentUser?.uid)}
             text={`${call.text}. Pick a side:`}
             label="Share to the group chat"
             className="main"
@@ -310,33 +340,71 @@ export default function CallPage() {
       )}
 
       {/* who's on each side and how much is on it */}
+      {kind === "multi" ? (
+        <section className="multi-pick">
+          <div className="section-head">
+            <h2>{canStillPick && !mine ? "Pick one" : "Options"}</h2>
+            <span className="pot-note">Pot {positions.reduce((sum, p) => sum + p.stake, 0)}</span>
+          </div>
+          <OptionBars
+            call={call}
+            positions={positions}
+            state={ringState(call, now)}
+            faceFor={(u) => faceOf(u, players)}
+            big
+            picked={side}
+            onPick={canStillPick && !mine && player && player.tokens > 0 ? setSide : undefined}
+            mine={myStake}
+          />
+        </section>
+      ) : (
       <div className="panel sides">
         <CallRing call={call} positions={positions} now={now} big />
         <SideFaces positions={positions} faceFor={(u) => faceOf(u, players)} size={30} ring="var(--garnet-deep)" link />
       </div>
+      )}
 
       {/* the creator settles it after the deadline */}
       {waitingOnResult && isCreator && !settleProblem && (
         <div className="form settle">
           <div className="field">
             <span>What happened? {timeLeft(call.deadline + RESOLVE_WINDOW_MS, now)} to settle</span>
-            {!outcome ? (
-              <div className="chips">
-                <button type="button" className="chip big yes" onClick={() => setOutcome("yes")}>Yes</button>
-                <button type="button" className="chip big no" onClick={() => setOutcome("no")}>No</button>
+            {kind === "multi" ? (
+              <>
+                <button type="button" className="main" onClick={() => setSettleSheet(true)}>
+                  Settle it
+                </button>
+                <MultiSettleSheet
+                  open={settleSheet}
+                  onClose={() => setSettleSheet(false)}
+                  call={call}
+                  positions={positions}
+                  arena={arena}
+                  myUid={authUser.uid}
+                  nameOf={nameOf}
+                  faceFor={(u) => faceOf(u, players)}
+                />
+              </>
+            ) : !outcome ? (
+              <div className="settle-buttons">
+                {sidesOf(call).map((s) => (
+                  <button key={s} type="button" className={choiceClass(call, s)} style={choiceStyle(call, s)} onClick={() => setOutcome(s)}>
+                    {settleLabel(call, s)}
+                  </button>
+                ))}
               </div>
             ) : (
               <>
                 {/* nothing is saved until they confirm, and it says exactly what it'll do */}
                 <p className="settle-confirm">
-                  <strong>Settle as {outcome.toUpperCase()}?</strong>{" "}
+                  <strong>Settle as {sideName(call, outcome)}?</strong>{" "}
                   {settleSummary(call, positions, outcome, authUser.uid, nameOf)}
                 </p>
                 <p className="muted settle-note">
                   Glory updates right away. Anyone who picked a side can dispute it for 24 hours.
                 </p>
                 <button className="main" onClick={settleIt} disabled={settling}>
-                  {settling ? "Settling..." : `Settle as ${outcome.toUpperCase()}`}
+                  {settling ? "Settling..." : `Settle as ${sideName(call, outcome)}`}
                 </button>
                 <button className="secondary" onClick={() => setOutcome(null)} disabled={settling}>
                   Go back
@@ -359,7 +427,7 @@ export default function CallPage() {
       {mine ? (
         call.status === "open" && (
           <p className="picked">
-            You picked <strong>{mine.side.toUpperCase()}</strong> {mine.stake === 0 ? "with no stake" : `with ${mine.stake} tokens`}{" "}
+            You picked <SidePill call={call} side={mine.side} /> {mine.stake === 0 ? "with no stake" : `with ${mine.stake} tokens`}{" "}
             {mine.onSelf && <SelfTag />}
           </p>
         )
@@ -371,19 +439,22 @@ export default function CallPage() {
         <p className="muted">You&apos;re out of tokens. You get {DAILY_TOKENS} more tomorrow.</p>
       ) : (
         <div className="form">
+          {kind !== "multi" && (
           <div className="field">
             <span>Your side</span>
             <div className="chips">
-              <button type="button" className={side === "yes" ? "chip big yes on" : "chip big yes"} onClick={() => setSide("yes")}>
-                Yes
-                {returnOf("yes") && <span className="sub">{returnOf("yes")}</span>}
-              </button>
-              <button type="button" className={side === "no" ? "chip big no on" : "chip big no"} onClick={() => setSide("no")}>
-                No
-                {returnOf("no") && <span className="sub">{returnOf("no")}</span>}
-              </button>
+              {(["yes", "no"] as Side[]).map((s) => (
+                <button key={s} type="button" className={side === s ? `chip big ${s} on` : `chip big ${s}`} onClick={() => setSide(s)}>
+                  {sideName(call, s)}
+                  {/* "1.6x return", or on an over/under "4 or fewer · 1.8x" */}
+                  {(sideHint(call, s) || returnOf(s)) && (
+                    <span className="sub">{[sideHint(call, s), sideHint(call, s) ? returnOf(s).replace(" return", "") : returnOf(s)].filter(Boolean).join(" · ")}</span>
+                  )}
+                </button>
+              ))}
             </div>
           </div>
+          )}
 
           <div className="field">
             <span>How sure are you? · {player.tokens} tokens</span>
@@ -440,9 +511,11 @@ export default function CallPage() {
           {error && <p className="error">{error}</p>}
 
           <button className="main" onClick={backIt} disabled={!side || !stake || saving}>
-            {saving ? "Saving..." : !side ? "Pick a side" : validStake ? `Back ${side.toUpperCase()} with ${amount}` : `Back ${side.toUpperCase()}`}
+            {saving ? "Saving..." : !side ? "Pick a side" : validStake ? `Back ${sideName(call, side)} with ${amount}` : `Back ${sideName(call, side)}`}
           </button>
-          <p className="muted small">You can&apos;t switch sides once you pick.</p>
+          <p className="muted small">
+            {kind === "multi" ? "Everyone who picks the winner splits the pot by stake." : "You can't switch sides once you pick."}
+          </p>
         </div>
       )}
       {/* reactions are the only commentary on a call now. real conversation happens in Chat */}
@@ -451,6 +524,17 @@ export default function CallPage() {
           <h2>Reactions</h2>
           <CallReactions callId={call.id} myUid={authUser.uid} />
         </section>
+      )}
+
+      {/* the creator can stop a repeating call. this copy still settles as normal */}
+      {call.repeating && isCreator && (
+        <button
+          type="button"
+          className="link-button stop-repeat"
+          onClick={() => httpsCallable(functions, "stopRepeat")({ predictionId: call.id }).catch((err) => setError(errorText(err)))}
+        >
+          Stop posting this every week
+        </button>
       )}
 
       {/* the person it's about can always take it down until it's settled */}

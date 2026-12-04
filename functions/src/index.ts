@@ -5,18 +5,19 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { defineSecret } from "firebase-functions/params";
-import { GIF_RATING, GIF_RESULTS, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
+import { DEFAULT_TIME_ZONE, GIF_RATING, GIF_RESULTS, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
 import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
 import { tierForGlory } from "../../src/lib/ranks";
 import { applyGlory } from "../../src/lib/glory";
 import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, canRenameArena, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
-import { onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory, tokensText } from "../../src/lib/record";
+import { freeCallBackText, gearUnlockedText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory, tokensText } from "../../src/lib/record";
 import {
   canDelete,
   canResolve,
   deletePayouts,
   canTakeSide,
   hasNoTakers,
+  isAbout,
   playerAfter,
   refundAll,
   settle,
@@ -24,9 +25,13 @@ import {
 } from "../../src/lib/resolve";
 import { CloseChoice, closeTimeFor, NewCall, validateCloseTime, validateNewCall } from "../../src/lib/calls";
 import { buildPreview } from "../../src/lib/previews";
-import { canDispute, canVote, disputeResult, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
+import { canDispute, canVote, disputeResult, disputeSideFor, flippedSide, isValidVote, openingVotes, payoutsAfterFlip, redoResult, voteIsOver } from "../../src/lib/disputes";
 import { dailyGrant, localDate, pickTimeZone } from "../../src/lib/tokens";
 import { Gif, GiphyItem, gifFromGiphy, validateGifSearch } from "../../src/lib/gifs";
+import { AvatarLook, checkAvatar, cleanAvatar, gearForTier, peakRankAfter, randomAvatar, withoutPlusGear } from "../../src/lib/avatars";
+import { freeCallComesBack, plusCallAccess, referrerFor } from "../../src/lib/plus";
+import { buildOptions, isPlusKind, NewOption, sidesOf, validateKind } from "../../src/lib/kinds";
+import { copyTimes, nextPostAt, repeatStops, WEEK_MS } from "../../src/lib/repeats";
 
 initializeApp();
 const db = getFirestore();
@@ -45,7 +50,7 @@ function profileOf(user: User): Profile {
   return {
     uid: user.uid,
     name: user.displayName.split(" ")[0],
-    photoURL: user.photoURL ?? null,
+    avatar: user.avatar ?? null,
     glory: user.glory,
     rankTier: user.rankTier ?? tierForGlory(user.glory),
     onTheLine: user.onTheLine ?? false,
@@ -77,6 +82,12 @@ function recordResult(tx: Transaction, uid: string, before: User, after: User, c
   if (rank.after > rank.before) notify(tx, uid, "rank_up", rankUpText(rank.after), null, now);
   else if (rank.after < rank.before) notify(tx, uid, "rank_down", rankDownText(rank.after), null, now);
   else if (rank.onTheLine && !rank.onTheLineBefore) notify(tx, uid, "on_the_line", onTheLineText(rank.after), null, now);
+  // the first time their best rank reaches Champion or Legend, that rank's avatar gear unlocks
+  const peakBefore = before.peakRank ?? before.rankTier ?? 1;
+  for (let tier = peakBefore + 1; tier <= (after.peakRank ?? peakBefore); tier++) {
+    const gear = gearForTier(tier);
+    if (gear) notify(tx, uid, "gear_unlocked", gearUnlockedText(tier, gear.name), null, now);
+  }
 }
 
 // the app calls this every time it opens. makes the player record the first time,
@@ -93,13 +104,18 @@ export const ensureUser = onCall(callable, async (request) => {
   const fromPhone = request.data?.timeZone; // checked in pickTimeZone, junk gets ignored
 
   const profileRef = db.doc(`profiles/${uid}`);
+  // who sent the invite link they signed up from (the app saves it from the link). checked below
+  const referrer = request.data?.referrer;
+  const referrerRef = typeof referrer === "string" && referrer && !referrer.includes("/") ? db.doc(`users/${referrer}`) : null;
 
   // transaction so two calls at once can't both create it or both get the grant
   const granted = await db.runTransaction(async (tx) => {
-    const [snap, profileSnap] = await Promise.all([tx.get(ref), tx.get(profileRef)]);
+    const [snap, profileSnap, referrerSnap] = await Promise.all([tx.get(ref), tx.get(profileRef), referrerRef ? tx.get(referrerRef) : null]);
     const now = Date.now();
 
     if (!snap.exists) {
+      // a brand new account from someone's invite link counts toward their Plus deal, once
+      const referredBy = referrerFor(uid, referrer, !!referrerSnap?.exists);
       const { timeZone } = pickTimeZone(null, fromPhone, 0, now);
       const user: User = {
         uid,
@@ -119,9 +135,16 @@ export const ensureUser = onCall(callable, async (request) => {
         timeZoneChangedAt: now,
         bestWin: 0,
         streak: 0,
+        avatar: randomAvatar(), // a random free look. they can change it on the avatar page
+        peakRank: 1,
+        plusOwned: false,
+        freePlusCall: "unused", // everyone gets one over/under or multiple choice call to try Plus
+        referralCount: 0,
         createdAt: now,
       };
+      if (referredBy) user.referredBy = referredBy;
       tx.set(ref, user);
+      if (referredBy) tx.update(db.doc(`users/${referredBy}`), { referralCount: FieldValue.increment(1) });
       // their public profile, and the first point on their Glory chart
       tx.set(profileRef, profileOf(user));
       tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
@@ -153,6 +176,9 @@ export const ensureUser = onCall(callable, async (request) => {
       updates.rankTier = tierForGlory(user.glory);
       updates.onTheLine = false;
     }
+    // players from before avatars get a random free one, and their best rank starts at their rank now
+    if (!user.avatar) updates.avatar = randomAvatar();
+    if (typeof user.peakRank !== "number") updates.peakRank = updates.rankTier ?? user.rankTier ?? tierForGlory(user.glory);
     if (tz.changed) {
       updates.timeZone = tz.timeZone;
       updates.timeZoneChangedAt = now;
@@ -174,7 +200,7 @@ export const ensureUser = onCall(callable, async (request) => {
     if (!profileSnap.exists) {
       tx.set(profileRef, profileOf({ ...user, ...updates }));
       tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
-    } else if (stats) {
+    } else if (stats || updates.avatar) {
       tx.set(profileRef, profileOf({ ...user, ...updates }));
     }
     if (granted > 0) notify(tx, uid, "tokens", tokensText(granted), null, now);
@@ -182,6 +208,54 @@ export const ensureUser = onCall(callable, async (request) => {
   });
 
   return { granted };
+});
+
+// save your avatar. every piece is checked here: Plus gear needs Plus, rank gear needs your best
+// rank to have reached it. the rules don't let the app write the user doc itself
+export const saveAvatar = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const uid = request.auth.uid;
+  const ref = db.doc(`users/${uid}`);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
+    const user = snap.data() as User;
+    const look = request.data?.avatar;
+    const problem = checkAvatar(look, { plusOwned: user.plusOwned, peakRank: user.peakRank ?? user.rankTier });
+    if (problem) throw new HttpsError("invalid-argument", problem);
+    const avatar = cleanAvatar(look as AvatarLook);
+    tx.update(ref, { avatar });
+    tx.set(db.doc(`profiles/${uid}`), profileOf({ ...user, avatar }));
+  });
+
+  return { ok: true };
+});
+
+// turn Plus on or off. THIS IS A PROTOTYPE: there's no payment anywhere, the store's button
+// just calls this. { on: false } is the "Turn Plus off (testing)" switch. turning it off takes
+// off any Plus gear they're wearing, and stops their repeat calls
+export const buyPlus = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const uid = request.auth.uid;
+  const on = request.data?.on !== false;
+  const ref = db.doc(`users/${uid}`);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
+    const user = snap.data() as User;
+    if (on) {
+      tx.update(ref, { plusOwned: true });
+      return;
+    }
+    const avatar = user.avatar ? withoutPlusGear(user.avatar) : null;
+    tx.update(ref, avatar ? { plusOwned: false, avatar } : { plusOwned: false });
+    if (avatar) tx.set(db.doc(`profiles/${uid}`), profileOf({ ...user, avatar }));
+  });
+
+  if (!on) await stopRepeatsBy(uid);
+  return { plusOwned: on };
 });
 
 // make a new call. the creator backs a side while posting it, so the call, their pick,
@@ -205,6 +279,10 @@ export const createCall = onCall(callable, async (request) => {
   const arenaId = typeof data.arenaId === "string" ? data.arenaId : "";
   // when picks close: "halfway" (the default), "before" it settles, or a time they picked
   const closes: CloseChoice = data.closes === "before" || typeof data.closes === "number" ? data.closes : "halfway";
+  // yes/no (the default), or the Plus kinds: over/under with a number, multiple choice with options
+  const kind = data.kind ?? "yesNo";
+  const number = data.number;
+  const options = data.options;
 
   const uid = request.auth.uid;
   const now = Date.now();
@@ -214,7 +292,7 @@ export const createCall = onCall(callable, async (request) => {
     throw new HttpsError("invalid-argument", "Pick an arena");
   }
 
-  const problem = validateNewCall(call, uid, now);
+  const problem = validateNewCall(call, uid, now, kind === "multi" ? "multi" : "yesNo");
   if (problem) {
     throw new HttpsError("invalid-argument", problem);
   }
@@ -224,7 +302,7 @@ export const createCall = onCall(callable, async (request) => {
   if (closeProblem) {
     throw new HttpsError("invalid-argument", closeProblem);
   }
-  if (side !== "yes" && side !== "no") {
+  if (typeof side !== "string") {
     throw new HttpsError("invalid-argument", "Pick your side");
   }
 
@@ -243,6 +321,22 @@ export const createCall = onCall(callable, async (request) => {
       throw new HttpsError("invalid-argument", "That person isn't in this arena");
     }
 
+    // the kind of call: a real number on an over/under, 2 to 4 real options on multiple choice
+    const kindProblem = validateKind(kind, number, options, arena.memberIds);
+    if (kindProblem) throw new HttpsError("invalid-argument", kindProblem);
+    const newOptions = kind === "multi" ? (options as NewOption[]) : [];
+    // you can't be an option, same as you can't make a call about yourself
+    if (newOptions.some((o) => o.uid === uid)) throw new HttpsError("invalid-argument", "You can't make a call about yourself");
+    // person options show their first name, so look them up
+    const optionUids = newOptions.filter((o) => o.uid).map((o) => o.uid as string);
+    const optionUsers = optionUids.length ? await tx.getAll(...optionUids.map((u) => db.doc(`users/${u}`))) : [];
+    const firstName = (u: string) => ((optionUsers.find((d) => d.id === u)?.data() as User | undefined)?.displayName ?? "Someone").split(" ")[0];
+
+    // over/under and multiple choice need Plus, or their one free Plus call
+    const user = userSnap.data() as User;
+    const access = isPlusKind(kind) ? plusCallAccess(user) : null;
+    if (isPlusKind(kind) && !access) throw new HttpsError("permission-denied", "That kind of call needs Plus");
+
     const prediction: Prediction = {
       id: ref.id,
       text: call.text.trim(),
@@ -250,6 +344,7 @@ export const createCall = onCall(callable, async (request) => {
       subjectId: call.subjectId,
       subjectLabel: call.subjectLabel?.trim() ?? null,
       arenaId,
+      kind,
       deadline: call.deadline,
       status: "open",
       outcome: null,
@@ -258,17 +353,27 @@ export const createCall = onCall(callable, async (request) => {
       closesAt,
       resolvedAt: null,
     };
+    if (kind === "overUnder") prediction.number = number;
+    if (kind === "multi") prediction.options = buildOptions(newOptions, firstName);
+    if (access === "free") prediction.usedFreePlusCall = true;
+    // Plus: post a fresh copy every week. only for Plus owners, not the free Plus call
+    if (data.repeat === true) {
+      if (!user.plusOwned) throw new HttpsError("permission-denied", "Repeat calls need Plus");
+      prediction.repeating = true;
+      prediction.repeatNextAt = nextPostAt(now, closesAt, user.timeZone ?? DEFAULT_TIME_ZONE);
+    }
+    if (!sidesOf(prediction).includes(side)) throw new HttpsError("invalid-argument", "Pick your side");
 
     // same checks as anyone picking a side (whole tokens, enough of them, picks still open),
     // except the creator can back their own call with 0, so running out never stops a post
-    const user = userSnap.data() as User;
     const sideProblem = canTakeSide(prediction, user, stake, false, now, true);
     if (sideProblem) throw new HttpsError("failed-precondition", sideProblem);
 
     const position: Position = { uid, predictionId: ref.id, arenaId, side: side as Side, stake, createdAt: now };
     tx.set(ref, prediction);
     tx.set(ref.collection("positions").doc(uid), position);
-    tx.update(userRef, { tokens: user.tokens - stake });
+    // the free Plus call is used up on this call (it comes back if the call doesn't count)
+    tx.update(userRef, access === "free" ? { tokens: user.tokens - stake, freePlusCall: ref.id } : { tokens: user.tokens - stake });
     // so the app can tell which arena is busiest (for picking a default arena)
     tx.update(db.doc(`arenas/${arenaId}`), { lastCallAt: now });
     // and the arena's chat gets a card people can pick a side from
@@ -294,8 +399,8 @@ export const takeSide = onCall(callable, async (request) => {
   if (!predictionId || predictionId.includes("/")) {
     throw new HttpsError("invalid-argument", "That call doesn't exist");
   }
-  if (side !== "yes" && side !== "no") {
-    throw new HttpsError("invalid-argument", "Pick yes or no");
+  if (typeof side !== "string") {
+    throw new HttpsError("invalid-argument", "Pick a side");
   }
 
   const uid = request.auth.uid;
@@ -322,12 +427,13 @@ export const takeSide = onCall(callable, async (request) => {
       throw new HttpsError("permission-denied", "You're not in this arena");
     }
 
+    if (!sidesOf(prediction).includes(side)) throw new HttpsError("invalid-argument", "Pick a side");
     const problem = canTakeSide(prediction, user, stake, positionSnap.exists, now);
     if (problem) throw new HttpsError("failed-precondition", problem);
 
     const position: Position = { uid, predictionId, arenaId: prediction.arenaId, side: side as Side, stake, createdAt: now };
-    // the person the call is about can pick a side on it too. it only ever moves their tokens
-    if (prediction.subjectId === uid) position.onSelf = true;
+    // the person the call is about (or an option on multiple choice) can pick too. it only ever moves their tokens
+    if (isAbout(prediction, uid)) position.onSelf = true;
     tx.set(positionRef, position);
     tx.update(userRef, { tokens: user.tokens - stake });
   });
@@ -448,7 +554,8 @@ async function refreshPreview(callId: string) {
       tx.get(callRef.collection("reactions")),
     ]);
     const positions = positionSnaps.docs.map((d) => d.data() as Position);
-    const uids = [...new Set([...(call.subjectId ? [call.subjectId] : []), ...positions.map((p) => p.uid)])];
+    const optionUids = (call.options ?? []).filter((o) => o.uid).map((o) => o.uid as string);
+    const uids = [...new Set([...(call.subjectId ? [call.subjectId] : []), ...optionUids, ...positions.map((p) => p.uid)])];
     const userSnaps = uids.length ? await tx.getAll(...uids.map((u) => db.doc(`users/${u}`))) : [];
     const users = new Map(userSnaps.filter((u) => u.exists).map((u) => [u.id, u.data() as User]));
     // reactions are one doc each, "{uid}_{type}" (older one-per-person docs from before don't count)
@@ -500,7 +607,7 @@ function finishCall(
   missedResolve = false
 ) {
   // build each player's update first so nobody's record gets written twice
-  const updates = new Map<string, Record<string, number | boolean>>();
+  const updates = new Map<string, Record<string, number | boolean | string>>();
   for (const payout of payouts) {
     const user = call.users.get(payout.uid);
     if (!user) continue;
@@ -515,10 +622,23 @@ function finishCall(
     // a settled pick also moves their streak and best win, and goes on their record and in the bell
     const stake = call.positions.find((p) => p.uid === payout.uid)?.stake ?? 0;
     const stats = statsAfter({ bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 }, payout, stake);
-    const fields = { ...player, ...stats };
+    // their best rank ever only goes up (it unlocks rank gear for their avatar)
+    const fields = { ...player, ...stats, peakRank: peakRankAfter(user.peakRank, player.rankTier) };
     updates.set(payout.uid, fields);
     const moved = rankResult.gloryAfter - rankResult.gloryBefore;
     recordResult(tx, payout.uid, user, { ...user, ...fields }, ref.id, settledText(call.prediction.text, payout, stake, moved), rankResult);
+  }
+
+  // a call posted with someone's free Plus call that didn't count gives it back (unless they
+  // just didn't settle it in time). only if it's still this call's, so it can't come back twice
+  const reason = callUpdate.voidReason;
+  if (!counted && reason && freeCallComesBack(call.prediction, reason)) {
+    const creatorId = call.prediction.creatorId;
+    const creator = call.users.get(creatorId);
+    if (creator && creator.freePlusCall === ref.id) {
+      updates.set(creatorId, { ...updates.get(creatorId), freePlusCall: "unused" });
+      notify(tx, creatorId, "plus_back", freeCallBackText(reason), ref.id, Date.now());
+    }
   }
 
   if (missedResolve) {
@@ -576,8 +696,8 @@ export const resolveCall = onCall(callable, async (request) => {
   if (!predictionId || predictionId.includes("/")) {
     throw new HttpsError("invalid-argument", "That call doesn't exist");
   }
-  if (outcome !== "yes" && outcome !== "no") {
-    throw new HttpsError("invalid-argument", "Pick yes or no");
+  if (typeof outcome !== "string") {
+    throw new HttpsError("invalid-argument", "Pick what happened");
   }
 
   const uid = request.auth.uid;
@@ -589,6 +709,13 @@ export const resolveCall = onCall(callable, async (request) => {
 
     const problem = canResolve(call.prediction, uid, Date.now());
     if (problem) throw new HttpsError("failed-precondition", problem);
+
+    // multiple choice: "none" means none of the options happened, so everyone gets refunded
+    if (call.prediction.kind === "multi" && outcome === "none") {
+      voidCall(tx, ref, call, "didnt_happen");
+      return "void";
+    }
+    if (!sidesOf(call.prediction).includes(outcome)) throw new HttpsError("invalid-argument", "Pick what happened");
 
     // nobody else joined, so there's nothing to settle
     if (hasNoTakers(call.prediction, call.positions)) {
@@ -631,6 +758,7 @@ export const deleteCall = onCall(callable, async (request) => {
       status: "void",
       voidReason: "subject_killed",
       text: "",
+      repeating: false,
     });
   });
 
@@ -662,7 +790,7 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
   }
 
   // build each player's update first so the creator's record only gets written once
-  const updates = new Map<string, Record<string, number | boolean>>();
+  const updates = new Map<string, Record<string, number | boolean | string>>();
   const payouts = payoutsAfterFlip(call.positions, prediction);
   for (const position of call.positions) {
     const user = call.users.get(position.uid);
@@ -671,7 +799,7 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
 
     const { player, rankResult } = redoResult(user, { result: position.result, rankResult: position.rankResult }, payout);
     const stats = statsAfterFlip({ bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 }, position.result, payout, position.stake);
-    const fields = { ...player, ...stats };
+    const fields = { ...player, ...stats, peakRank: peakRankAfter(user.peakRank, player.rankTier) };
     updates.set(position.uid, fields);
     const moved = rankResult.gloryAfter - rankResult.gloryBefore;
     const text = `A vote changed the result. ${settledText(call.prediction.text, payout, position.stake, moved)}`;
@@ -686,7 +814,7 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
   if (creator) updates.set(creatorId, { ...updates.get(creatorId), overruled: (creator.overruled ?? 0) + 1 });
   for (const [uid, fields] of updates) tx.update(db.doc(`users/${uid}`), fields);
 
-  const outcome: Side = prediction.outcome === "yes" ? "no" : "yes";
+  const outcome: Side = flippedSide(prediction);
   tx.update(ref, { status: "resolved", outcome, votes, disputeResult: "flipped", resolvedAt: Date.now() });
 
   // the chat hears the new result too
@@ -715,14 +843,17 @@ export const disputeCall = onCall(callable, async (request) => {
     if (problem) throw new HttpsError("failed-precondition", problem);
 
     const now = Date.now();
-    const votes = openingVotes(call.prediction, uid);
-    const disputed: Prediction = { ...call.prediction, status: "disputed", disputedBy: uid, disputedAt: now, votes };
+    // what they say really happened: the other side, or on multiple choice the option they pick
+    const disputeSide = disputeSideFor(call.prediction, request.data?.side);
+    if (!disputeSide) throw new HttpsError("invalid-argument", "Pick what really happened");
+    const votes = openingVotes(call.prediction, uid, disputeSide);
+    const disputed: Prediction = { ...call.prediction, status: "disputed", disputedBy: uid, disputedAt: now, votes, disputeSide };
     // in a two person arena both have already voted, so it's over right away (a tie, so the result stands)
     if (voteIsOver(disputed, members, now)) {
       finishVote(tx, ref, { ...call, prediction: disputed }, votes);
       return "finished";
     }
-    tx.update(ref, { status: "disputed", disputedBy: uid, disputedAt: now, votes });
+    tx.update(ref, { status: "disputed", disputedBy: uid, disputedAt: now, votes, disputeSide });
     // everyone in the arena votes, so the chat gets a card to vote from
     postToChat(tx, call.prediction.arenaId, { kind: "dispute", uid, callId: ref.id });
     return "disputed";
@@ -737,7 +868,6 @@ export const voteOnDispute = onCall(callable, async (request) => {
   const uid = request.auth.uid;
   const ref = db.doc(`predictions/${cleanCallId(request.data?.predictionId)}`);
   const side = request.data?.side;
-  if (side !== "yes" && side !== "no") throw new HttpsError("invalid-argument", "Pick yes or no");
 
   const status = await db.runTransaction(async (tx) => {
     const call = await loadCall(tx, ref);
@@ -745,6 +875,8 @@ export const voteOnDispute = onCall(callable, async (request) => {
     const members = await arenaMembers(tx, call.prediction.arenaId);
     const problem = canVote(call.prediction, uid, members.includes(uid), Date.now());
     if (problem) throw new HttpsError("failed-precondition", problem);
+    // the vote is between the creator's result and the disputer's, nothing else
+    if (!isValidVote(call.prediction, side)) throw new HttpsError("invalid-argument", "Pick what really happened");
 
     const votes = { ...call.prediction.votes, [uid]: side as Side };
     if (voteIsOver({ ...call.prediction, votes }, members, Date.now())) {
@@ -756,6 +888,111 @@ export const voteOnDispute = onCall(callable, async (request) => {
   });
 
   return { status };
+});
+
+// ---------- repeat calls ----------
+
+// stop every repeating call someone made (they turned Plus off). only the newest copy in a chain
+// has repeating on, so that's the one that gets switched off
+async function stopRepeatsBy(uid: string, arenaId?: string) {
+  let q = db.collection("predictions").where("creatorId", "==", uid).where("repeating", "==", true);
+  if (arenaId) q = q.where("arenaId", "==", arenaId);
+  const found = await q.get();
+  await Promise.all(found.docs.map((d) => d.ref.update({ repeating: false })));
+}
+
+// post the next copy of one repeating call, if it's time. in a transaction so it only happens once.
+// the copy takes over the chain (only the newest copy has repeating on)
+async function postRepeat(ref: DocumentReference): Promise<boolean> {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    const old = snap.data() as Prediction;
+    if (!old.repeating || (old.repeatNextAt ?? Infinity) > Date.now()) return false;
+
+    const [creatorSnap, arenaSnap, pickSnap] = await Promise.all([
+      tx.get(db.doc(`users/${old.creatorId}`)),
+      tx.get(db.doc(`arenas/${old.arenaId}`)),
+      tx.get(ref.collection("positions").doc(old.creatorId)),
+    ]);
+    const creator = creatorSnap.data() as User | undefined;
+    const arena = arenaSnap.data() as Arena | undefined;
+    // it stops if the creator lost Plus, left, or the person it's about left
+    if (!creator || !arena || repeatStops(old, !!creator.plusOwned, arena.memberIds)) {
+      tx.update(ref, { repeating: false });
+      return false;
+    }
+
+    const now = Date.now();
+    const copyRef = db.collection("predictions").doc();
+    const times = copyTimes(old);
+    const copy: Prediction = {
+      id: copyRef.id,
+      text: old.text,
+      creatorId: old.creatorId,
+      subjectId: old.subjectId,
+      subjectLabel: old.subjectLabel,
+      arenaId: old.arenaId,
+      kind: old.kind ?? "yesNo",
+      deadline: times.deadline,
+      closesAt: times.closesAt,
+      status: "open",
+      outcome: null,
+      voidReason: null,
+      createdAt: now,
+      resolvedAt: null,
+      repeating: true,
+      repeatNextAt: (old.repeatNextAt ?? now) + WEEK_MS,
+    };
+    if (old.number !== undefined) copy.number = old.number;
+    if (old.options) copy.options = old.options;
+    // the creator's pick on the copy is the same side or option, at 0 tokens
+    const side = (pickSnap.data() as Position | undefined)?.side ?? sidesOf(old)[0];
+    tx.set(copyRef, copy);
+    tx.set(copyRef.collection("positions").doc(old.creatorId), {
+      uid: old.creatorId,
+      predictionId: copyRef.id,
+      arenaId: old.arenaId,
+      side,
+      stake: 0,
+      createdAt: now,
+    } as Position);
+    tx.update(ref, { repeating: false });
+    tx.update(db.doc(`arenas/${old.arenaId}`), { lastCallAt: now });
+    postToChat(tx, old.arenaId, { kind: "call", uid: old.creatorId, callId: copyRef.id });
+    return true;
+  });
+}
+
+// every repeating call whose next copy is due
+async function runRepeatsNow(): Promise<number> {
+  const due = await db.collection("predictions").where("repeating", "==", true).where("repeatNextAt", "<=", Date.now()).limit(200).get();
+  let posted = 0;
+  for (const doc of due.docs) if (await postRepeat(doc.ref)) posted++;
+  return posted;
+}
+
+export const repeatCalls = onSchedule("every 1 hours", async () => {
+  await runRepeatsNow();
+});
+
+// the emulator doesn't run scheduled functions, so this runs them by hand. never deployed
+export const runRepeats =
+  process.env.FUNCTIONS_EMULATOR === "true" ? onCall(callable, async () => ({ posted: await runRepeatsNow() })) : undefined;
+
+// the creator turns repeating off from the call page
+export const stopRepeat = onCall(callable, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const ref = db.doc(`predictions/${cleanCallId(request.data?.predictionId)}`);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "That call doesn't exist");
+    if ((snap.data() as Prediction).creatorId !== request.auth!.uid) {
+      throw new HttpsError("permission-denied", "Only the person who made the call can stop it repeating");
+    }
+    tx.update(ref, { repeating: false });
+  });
+  return { ok: true };
 });
 
 // ---------- leaving and removing ----------
@@ -783,18 +1020,24 @@ async function takeOutOfArena(arenaId: string, targetUid: string, byUid: string,
     tx.update(userRef, { arenaIds: FieldValue.arrayRemove(arenaId) });
   });
 
+  // repeat calls they made here, or that are about them, stop
+  const repeating = await db.collection("predictions").where("arenaId", "==", arenaId).where("repeating", "==", true).get();
+  await Promise.all(
+    repeating.docs.filter((d) => d.data().creatorId === targetUid || isAbout(d.data() as Prediction, targetUid)).map((d) => d.ref.update({ repeating: false }))
+  );
+
   const open = await db.collection("predictions").where("arenaId", "==", arenaId).where("status", "==", "open").get();
   let voided = 0;
   for (const doc of open.docs) {
     const p = doc.data() as Prediction;
-    if (p.creatorId !== targetUid && p.subjectId !== targetUid) continue;
+    if (p.creatorId !== targetUid && !isAbout(p, targetUid)) continue;
 
     // each in its own transaction, checking it's still open
     const did = await db.runTransaction(async (tx) => {
       const call = await loadCall(tx, doc.ref);
       if (!call || call.prediction.status !== "open") return false;
       // a call about someone who's gone gets its text wiped, like when they take it down
-      const about = call.prediction.subjectId === targetUid;
+      const about = isAbout(call.prediction, targetUid);
       finishCall(tx, doc.ref, call, refundAll(call.positions), false, {
         status: "void",
         voidReason: "member_left",

@@ -1,5 +1,6 @@
 import { MAX_CALL_TEXT, MAX_LABEL, MIN_CLOSE_MS, MIN_DEADLINE_MS, MAX_DEADLINE_MS } from "./constants";
 import { canCreate } from "./resolve";
+import { CallKind } from "./kinds";
 
 export type DeadlinePreset = "tonight" | "week" | "month" | "custom";
 
@@ -39,8 +40,9 @@ export interface NewCall {
   deadline: number;
 }
 
-// null means it's fine, otherwise the message to show
-export function validateNewCall(call: NewCall, creatorId: string, now: number): string | null {
+// null means it's fine, otherwise the message to show.
+// a multiple choice call is about its options, so it doesn't need a who or what
+export function validateNewCall(call: NewCall, creatorId: string, now: number, kind: CallKind = "yesNo"): string | null {
   const text = call.text.trim();
   if (text.length === 0) return "Write your call first";
   if (text.length > MAX_CALL_TEXT) return `Keep it under ${MAX_CALL_TEXT} characters`;
@@ -49,7 +51,8 @@ export function validateNewCall(call: NewCall, creatorId: string, now: number): 
   const label = call.subjectLabel?.trim() ?? "";
   const hasPerson = !!call.subjectId;
   const hasLabel = label.length > 0;
-  if (hasPerson === hasLabel) return "Pick who or what it's about";
+  if (hasPerson && hasLabel) return "Pick who or what it's about";
+  if (!hasPerson && !hasLabel && kind !== "multi") return "Pick who or what it's about";
   if (label.length > MAX_LABEL) return `Keep the subject under ${MAX_LABEL} characters`;
   if (!canCreate(creatorId, call.subjectId)) return "You can't make a call about yourself";
 
