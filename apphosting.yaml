@@ -19,6 +19,10 @@ env:
   - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
     value: colosseum--colosseum-758d1.us-central1.hosted.app
     availability: [BUILD, RUNTIME]
+  # where chat photos are stored (Storage in the Firebase console shows the name)
+  - variable: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+    value: colosseum-758d1.firebasestorage.app
+    availability: [BUILD, RUNTIME]
   - variable: NEXT_PUBLIC_USE_EMULATORS
     value: "false"
     availability: [BUILD, RUNTIME]

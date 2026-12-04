@@ -849,6 +849,26 @@ describe("the app's posts in the arena chat", { timeout: 60000 }, () => {
   });
 });
 
+describe("GIF search", { timeout: 30000 }, () => {
+  it("is only for people signed in and in an arena", async () => {
+    expect(await callFunction("searchGifs", null, { search: "cats" })).toEqual({ error: "Sign in first" });
+    const loner = await newPlayer("Loner");
+    expect(await callFunction("searchGifs", loner.token, { search: "cats" })).toEqual({ error: "Join an arena first" });
+  });
+
+  it("turns down a search that's too long", async () => {
+    const { maya } = await setUp();
+    expect(await callFunction("searchGifs", maya.token, { search: "x".repeat(51) })).toEqual({ error: "Keep it under 50 characters" });
+  });
+
+  it("an arena member gets through to GIPHY (no key on the emulators unless you add one)", async () => {
+    const { maya } = await setUp();
+    const res = await callFunction("searchGifs", maya.token, { search: "" });
+    if (res.error) expect(res.error).toBe("GIFs aren't set up yet");
+    else expect(Array.isArray(res.result.gifs)).toBe(true);
+  });
+});
+
 // ---------- avatars ----------
 
 // set fields on a user directly (as the admin) to start from a known spot

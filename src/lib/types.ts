@@ -1,3 +1,5 @@
+import type { Gif } from "./gifs";
+import type { ChatPhoto } from "./photos";
 import { ReactionType } from "./reactions";
 import { AvatarLook } from "./avatars";
 import { CallKind, CallOption } from "./kinds";
@@ -131,7 +133,7 @@ export interface Reaction {
   type: ReactionType;
 }
 
-// arenas/{arenaId}/messages/{id}: the arena's chat. people send "text" messages. the cards
+// arenas/{arenaId}/messages/{id}: the arena's chat. people send "text", "gif", and "photo" messages, and Plus players "taunt" and "emote" ones. the cards
 // ("call" posted, "settled", "dispute" voting) are only ever written by Cloud Functions
 export interface SettledLine {
   uid: string;
@@ -142,9 +144,11 @@ export interface SettledLine {
 
 export interface ChatMessage {
   id: string;
-  kind: "text" | "call" | "settled" | "dispute" | "taunt" | "emote"; // taunt and emote: Plus only, text is the id
+  kind: "text" | "gif" | "photo" | "call" | "settled" | "dispute" | "taunt" | "emote"; // taunt and emote: Plus only, text is the id
   uid: string; // who sent it, or who the card is about (who posted, settled, or disputed the call)
   text?: string;
+  gif?: Gif; // gif messages, from GIPHY
+  photo?: ChatPhoto; // photo messages, the file is in storage
   callId?: string;
   outcome?: Side; // settled cards
   byVote?: boolean; // a settled card from a dispute vote that changed the result

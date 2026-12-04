@@ -26,6 +26,8 @@ import {
   deletePayouts,
   previewIfRight,
 } from "./resolve";
+import { gifFromGiphy, isGiphyUrl, validateGifSearch } from "./gifs";
+import { chatPhotoSize, fitInside, photoPath } from "./photos";
 import { deadlineFromPreset, validateNewCall, NewCall, closeTimeFor, validateCloseTime } from "./calls";
 import { validateArenaName, isMember, canJoinArena, canMakeArena, canLeaveArena, canRemoveMember, ownerAfterLeaving, defaultArena } from "./arenas";
 import { REACTIONS, isReactionType, reactionId, reactionChips } from "./reactions";
@@ -1113,6 +1115,74 @@ describe("chat", () => {
     expect(joinNames(["Riley"])).toBe("Riley");
     expect(joinNames(["Riley", "Ava"])).toBe("Riley and Ava");
     expect(joinNames(["Riley", "Ava", "Sam", "Jake"])).toBe("Riley, Ava and 2 others");
+  });
+});
+
+describe("GIFs", () => {
+  const item = {
+    id: "abc123",
+    title: "cat falls off couch",
+    images: {
+      fixed_width: { url: "https://media2.giphy.com/media/abc123/200w.gif", webp: "https://media2.giphy.com/media/abc123/200w.webp", width: "200", height: "150" },
+      fixed_width_still: { url: "https://media2.giphy.com/media/abc123/200w_s.gif", width: "200", height: "150" },
+    },
+  };
+
+  it("keeps what chat needs from a GIPHY result, preferring webp", () => {
+    expect(gifFromGiphy(item)).toEqual({
+      id: "abc123",
+      url: "https://media2.giphy.com/media/abc123/200w.webp",
+      still: "https://media2.giphy.com/media/abc123/200w_s.gif",
+      width: 200,
+      height: 150,
+      title: "cat falls off couch",
+    });
+  });
+
+  it("falls back to the gif when there's no webp", () => {
+    const noWebp = { ...item, images: { ...item.images, fixed_width: { ...item.images.fixed_width, webp: undefined } } };
+    expect(gifFromGiphy(noWebp)?.url).toBe("https://media2.giphy.com/media/abc123/200w.gif");
+  });
+
+  it("skips results that are missing pieces or aren't from GIPHY", () => {
+    expect(gifFromGiphy({ ...item, id: undefined })).toBeNull();
+    expect(gifFromGiphy({ ...item, images: { fixed_width: item.images.fixed_width } })).toBeNull();
+    expect(gifFromGiphy({ ...item, images: { ...item.images, fixed_width: { url: "https://evil.com/x.gif", width: "200", height: "150" } } })).toBeNull();
+    expect(gifFromGiphy({ ...item, images: { ...item.images, fixed_width: { ...item.images.fixed_width, height: "0" } } })).toBeNull();
+  });
+
+  it("only GIPHY image links count", () => {
+    expect(isGiphyUrl("https://media.giphy.com/media/x/giphy.gif")).toBe(true);
+    expect(isGiphyUrl("https://i.giphy.com/x.webp")).toBe(true);
+    expect(isGiphyUrl("http://media.giphy.com/media/x/giphy.gif")).toBe(false);
+    expect(isGiphyUrl("https://media.giphy.com.evil.com/x.gif")).toBe(false);
+    expect(isGiphyUrl("https://evil.com/media.giphy.com/x.gif")).toBe(false);
+  });
+
+  it("searches can be empty (trending) but not too long", () => {
+    expect(validateGifSearch("")).toBeNull();
+    expect(validateGifSearch("no shot")).toBeNull();
+    expect(validateGifSearch("x".repeat(51))).toBe("Keep it under 50 characters");
+  });
+});
+
+describe("chat photos", () => {
+  it("big photos shrink to fit inside 1600, keeping their shape", () => {
+    expect(fitInside(4032, 3024)).toEqual({ width: 1600, height: 1200 });
+    expect(fitInside(3024, 4032)).toEqual({ width: 1200, height: 1600 });
+    expect(fitInside(800, 600)).toEqual({ width: 800, height: 600 });
+    expect(fitInside(10000, 10)).toEqual({ width: 1600, height: 2 });
+  });
+
+  it("are stored under the arena and the sender", () => {
+    expect(photoPath("third", "maya", "abc-123")).toBe("chat/third/maya/abc-123.jpg");
+  });
+
+  it("show at most 240 wide and 320 tall in the chat", () => {
+    expect(chatPhotoSize(1600, 1200)).toEqual({ width: 240, height: 180 });
+    expect(chatPhotoSize(1200, 1600)).toEqual({ width: 240, height: 320 });
+    expect(chatPhotoSize(400, 1600)).toEqual({ width: 80, height: 320 });
+    expect(chatPhotoSize(100, 80)).toEqual({ width: 100, height: 80 });
   });
 });
 
