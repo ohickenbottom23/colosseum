@@ -29,18 +29,25 @@ export function tierForGlory(glory: number): number {
   return tier;
 }
 
+// Glory still needed, to one decimal. Glory itself is kept to one decimal, but float math can
+// leave 250 - 191.2 = 58.80000000000001, which rounding up would show as 58.9. so the float noise
+// is rounded off first, then it rounds up to the next tenth
+export function gloryToGo(gap: number): number {
+  return Math.max(Math.ceil(Math.round(gap * 1000) / 100) / 10, 0);
+}
+
 // how close you are to the next rank, for the rank bar and "2 to Gladiator".
 // legends have nowhere left to go
 export function progressToNext(glory: number, tier: number): { nextName: string | null; toGo: number; progress: number } {
   if (tier >= RANKS.length) return { nextName: null, toGo: 0, progress: 1 };
   // a Peasant gets back to Recruit at 0 Glory. the bar fills over the last 100
   if (tier <= 0) {
-    return { nextName: rankName(1), toGo: Math.max(Math.ceil(-glory * 10) / 10, 0), progress: Math.min(Math.max(1 + glory / 100, 0), 1) };
+    return { nextName: rankName(1), toGo: gloryToGo(-glory), progress: Math.min(Math.max(1 + glory / 100, 0), 1) };
   }
   const floor = rankFloor(tier);
   const next = rankFloor(tier + 1);
   const progress = Math.min(Math.max((glory - floor) / (next - floor), 0), 1);
-  return { nextName: rankName(tier + 1), toGo: Math.max(Math.ceil((next - glory) * 10) / 10, 0), progress };
+  return { nextName: rankName(tier + 1), toGo: gloryToGo(next - glory), progress };
 }
 
 export interface RankState {

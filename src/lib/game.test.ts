@@ -40,7 +40,7 @@ import { playerAfter } from "./resolve";
 import { buildPreview, previewPot, previewSides, previewSummary, settlesLabel } from "./previews";
 import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText } from "./record";
 import { errorText, resultLine, settleSummary, shortTime, statusLine } from "../format";
-import { tierForGlory, rankName, rankNumeral, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
+import { tierForGlory, rankName, rankNumeral, gloryToGo, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
 // little helpers so tests are shorter
 const pos = (uid: string, side: string, stake: number): Position => ({
@@ -620,6 +620,16 @@ describe("ranks", () => {
     expect(rankNumeral(3)).toBe("III");
     expect(progressToNext(-25, 0)).toEqual({ nextName: "Recruit", toGo: 25, progress: 0.75 });
     expect(progressToNext(-300, 0).progress).toBe(0);
+  });
+
+  it("Glory to the next rank never shows 0.1 too much from float math", () => {
+    expect(progressToNext(191.2, 2).toGo).toBe(58.8); // 250 - 191.2 is 58.80000000000001 in floats
+    expect(progressToNext(268.4, 3).toGo).toBe(131.6);
+    expect(progressToNext(335.8, 3).toGo).toBe(64.2);
+    expect(progressToNext(-12.3, 0).toGo).toBe(12.3);
+    expect(gloryToGo(58.80000000000001)).toBe(58.8);
+    expect(gloryToGo(0.04)).toBe(0.1); // a real bit left still rounds up, so it never says 0 too soon
+    expect(gloryToGo(-3)).toBe(0);
   });
 
   it("knows how far you are from the next rank", () => {
