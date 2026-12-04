@@ -9,6 +9,7 @@ import {
   applyGlory,
   leaderboardScore,
   rankPlayers,
+  matchedStake,
 } from "./glory";
 import { dailyGrant, tokensToCollect, canWatchAd, splitPot, isValidTimeZone, localDate, pickTimeZone } from "./tokens";
 import {
@@ -1009,6 +1010,44 @@ describe("@ mentions", () => {
   it("the bell says who and where", () => {
     expect(mentionText("Maya Lee", "Third Floor", "you coming tonight?")).toBe('Maya mentioned you in Third Floor: "you coming tonight?"');
     expect(mentionText("Maya", "Dorm", "x".repeat(100))).toBe(`Maya mentioned you in Dorm: "${"x".repeat(57)}..."`);
+  });
+});
+
+describe("a win only counts the stake the other side matched", () => {
+  it("100 against 10 wins Glory like 10 against 10, not twice an even win", () => {
+    const payouts = settle([pos("maya", "yes", 10), pos("jake", "no", 100)], "no");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ won: true, gloryChange: 12, tokenChange: 110 }); // 50 x 1.2 x 10/50
+    expect(matchedStake("jake", "no", 100, [pos("maya", "yes", 10), pos("jake", "no", 100)])).toBe(10);
+  });
+
+  it("an even 50 vs 50 is unchanged", () => {
+    const payouts = settle([pos("maya", "yes", 50), pos("jake", "no", 50)], "no");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ gloryChange: 60 });
+  });
+
+  it("counts everyone on the other side together, and still caps at your own stake", () => {
+    const positions = [pos("maya", "yes", 30), pos("ava", "yes", 40), pos("jake", "no", 50), pos("sam", "no", 20)];
+    expect(matchedStake("jake", "no", 50, positions)).toBe(50); // 70 against him, but he only put in 50
+    expect(matchedStake("maya", "yes", 30, positions)).toBe(30);
+    expect(settle(positions, "no").find((p) => p.uid === "jake")!.gloryChange).toBe(43.3); // 50 x (0.2 + 2/3) x 1
+  });
+
+  it("on multiple choice, every other option counts as the other side", () => {
+    const positions = [pos("maya", "a", 100), pos("jake", "b", 15), pos("sam", "c", 5)];
+    expect(matchedStake("maya", "a", 100, positions)).toBe(20);
+    expect(settle(positions, "a").find((p) => p.uid === "maya")!.gloryChange).toBe(24); // 50 x 1.2 x 20/50
+  });
+
+  it("losses still go by your own stake, so being wrong always costs something", () => {
+    const payouts = settle([pos("maya", "yes", 10), pos("jake", "no", 100)], "yes");
+    expect(payouts.find((p) => p.uid === "jake")).toMatchObject({ won: false, gloryChange: -17.5 });
+    // everyone on the losing side, nobody on the winner: still a loss
+    const allWrong = settle([pos("maya", "yes", 10), pos("jake", "yes", 20)], "no");
+    expect(allWrong.find((p) => p.uid === "jake")!.gloryChange).toBe(-3.5);
+  });
+
+  it("the If you're right estimate uses the same rule", () => {
+    expect(previewIfRight([pos("maya", "yes", 10)], "jake", "no", 100).gloryChange).toBe(12);
   });
 });
 

@@ -523,6 +523,10 @@ export default function CallView() {
                 </div>
               </div>
               {selfTokensOnly && <p className="outlook">Picks on yourself win tokens, not Glory, on this call.</p>}
+              {/* a win only counts what the other side put in, and so far nobody has */}
+              {!selfTokensOnly && preview.gloryChange === 0 && (
+                <p className="outlook">Nobody&apos;s on the other side yet. Glory and tokens come from what they put in.</p>
+              )}
               {outlook?.upTo && <p className="outlook up">Ranks you up to {outlook.upTo}</p>}
               {outlook?.dropTo && <p className="outlook drop">Lose this and you drop to {outlook.dropTo}</p>}
               <p className="small-left">Estimate. It changes as more people pick a side.</p>

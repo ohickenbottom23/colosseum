@@ -14,6 +14,14 @@ export function stakeFactor(stake: number): number {
   return Math.min(stake / DAILY_TOKENS, MAX_STAKE_FACTOR);
 }
 
+// how much of your stake counts for Glory when you win: only what the other side actually put in.
+// otherwise 100 tokens against someone's 10 would win twice the Glory of an even 50 vs 50
+// (losses still go by your own stake, so being wrong always costs something)
+export function matchedStake(uid: string, side: Side, stake: number, positions: Position[]): number {
+  const against = positions.filter((p) => p.uid !== uid && p.side !== side).reduce((sum, p) => sum + p.stake, 0);
+  return Math.min(stake, against);
+}
+
 // 0 if everyone else agreed with you, 1 if everyone else was on the other side
 export function contrarianScore(uid: string, side: Side, positions: Position[]): number {
   const others = positions.filter((p) => p.uid !== uid);

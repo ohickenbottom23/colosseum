@@ -87,8 +87,8 @@ Tokens
 
 Glory
 - Start at 100. There's no floor: Glory can go below 0 (the secret Peasant rank).
-- Win: 50 x (0.2 + contrarian) x stakeFactor
-- Loss: 8.75 x stakeFactor (on an even split, where half the others picked the other side, a win is 4x a loss). Any stake of 1 or more always loses something
+- Win: 50 x (0.2 + contrarian) x stakeFactor, where a win's stakeFactor only counts the part of your stake the other side matched: min(your stake, everyone else on other sides' total) (`matchedStake` in `src/lib/glory.ts`). So 100 tokens against someone's 10 wins like 10 against 10 (+12), not +120. On multiple choice every other option counts as the other side. Nobody on the other side yet means nothing to win so far, and the estimate says so
+- Loss: 8.75 x stakeFactor on your own stake, matched or not (on an even split, where half the others picked the other side, a win is 4x a loss). Any stake of 1 or more always loses something
 - contrarian = share of other players who picked the opposite side (0 to 1)
 - stakeFactor = stake / 50, capped at 2
 - Kept to one decimal place, so tiny stakes still win and lose a little

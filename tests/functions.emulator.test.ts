@@ -358,9 +358,9 @@ describe("ranks move when a call is settled", { timeout: 60000 }, () => {
   it("a win past the next floor ranks you up, and the result is saved for the result screen", async () => {
     const ctx = await setUp();
     await setRank(ctx.jake.uid, 148, 1, false);
-    // jake alone on NO with 50: 50 x 1.2 x 1 = 60 glory, 148 -> 208
+    // jake alone on NO with 50 against maya's 10: only her 10 counts, 50 x 1.2 x 0.2 = 12 glory, 148 -> 160
     const callId = await playOne(ctx, 50, "no");
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 208, rankTier: 2, onTheLine: false });
+    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 160, rankTier: 2, onTheLine: false });
 
     const pick = await readDoc(`predictions/${callId}/positions/${ctx.jake.uid}`);
     const r = pick.fields.rankResult.mapValue.fields;
@@ -368,7 +368,7 @@ describe("ranks move when a call is settled", { timeout: 60000 }, () => {
     expect(Number(r.after.integerValue)).toBe(2);
     expect(r.onTheLine.booleanValue).toBe(false);
     expect(Number(r.gloryBefore.doubleValue ?? r.gloryBefore.integerValue)).toBe(148);
-    expect(Number(r.gloryAfter.doubleValue ?? r.gloryAfter.integerValue)).toBe(208);
+    expect(Number(r.gloryAfter.doubleValue ?? r.gloryAfter.integerValue)).toBe(160);
   });
 
   it("a loss under the floor puts you on the line, and the next loss drops you", async () => {
@@ -1507,9 +1507,12 @@ describe("going past 200 tokens", { timeout: 30000 }, () => {
       body: JSON.stringify({ fields: { tokens: { integerValue: "195" } } }),
     });
     await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 100 });
+    const gloryBefore = (await userStats(jake.uid)).glory;
     await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
     // 95 left, then his 100 back plus maya's 10
     expect(await tokensOf(jake.uid)).toBe(205);
+    // and only maya's 10 counts for Glory: 50 x 1.2 x 10/50 = 12, not 120
+    expect((await userStats(jake.uid)).glory).toBeCloseTo(gloryBefore + 12, 5);
     // and an ad on top still adds its 10
     expect(await callFunction("watchAd", jake.token, {})).toEqual({ result: { granted: 10 } });
     expect(await tokensOf(jake.uid)).toBe(215);
