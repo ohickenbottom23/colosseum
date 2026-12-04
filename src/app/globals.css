@@ -3308,6 +3308,15 @@ button.chat-plus[aria-expanded="true"] {
   text-align: left;
 }
 
+/* GIFs for free players: quieter, with the PLUS tag pushed to the right */
+.chat-plus-menu button.locked {
+  color: var(--muted);
+}
+
+.chat-plus-menu button .plus-tag {
+  margin-left: auto;
+}
+
 .chat-plus-menu button:active {
   background: #f2ece4;
 }

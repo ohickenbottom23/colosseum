@@ -1115,7 +1115,7 @@ const GIF_CACHE_MS = 10 * 60 * 1000;
 const gifCache = new Map<string, { at: number; gifs: Gif[] }>();
 
 // search GIPHY for the GIF picker. an empty search shows what's trending.
-// only for people in an arena, since that's the only place GIFs go
+// GIFs are Plus only, and only for people in an arena, since that's the only place GIFs go
 export const searchGifs = onCall({ ...callable, secrets: [giphyKey] }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first");
   const search = typeof request.data?.search === "string" ? request.data.search.trim().toLowerCase() : "";
@@ -1126,6 +1126,7 @@ export const searchGifs = onCall({ ...callable, secrets: [giphyKey] }, async (re
   if (((user.data()?.arenaIds as string[] | undefined) ?? []).length === 0) {
     throw new HttpsError("failed-precondition", "Join an arena first");
   }
+  if (user.data()?.plusOwned !== true) throw new HttpsError("permission-denied", "GIFs come with Plus");
 
   const cached = gifCache.get(search);
   if (cached && Date.now() - cached.at < GIF_CACHE_MS) return { gifs: cached.gifs };

@@ -900,8 +900,14 @@ describe("GIF search", { timeout: 30000 }, () => {
     expect(await callFunction("searchGifs", maya.token, { search: "x".repeat(51) })).toEqual({ error: "Keep it under 50 characters" });
   });
 
-  it("an arena member gets through to GIPHY (no key on the emulators unless you add one)", async () => {
+  it("is Plus only", async () => {
     const { maya } = await setUp();
+    expect(await callFunction("searchGifs", maya.token, { search: "cats" })).toEqual({ error: "GIFs come with Plus" });
+  });
+
+  it("an arena member with Plus gets through to GIPHY (no key on the emulators unless you add one)", async () => {
+    const { maya } = await setUp();
+    await callFunction("buyPlus", maya.token, {});
     const res = await callFunction("searchGifs", maya.token, { search: "" });
     if (res.error) expect(res.error).toBe("GIFs aren't set up yet");
     else expect(Array.isArray(res.result.gifs)).toBe(true);

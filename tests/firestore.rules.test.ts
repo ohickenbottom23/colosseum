@@ -379,13 +379,26 @@ describe("arena chat", () => {
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), { kind: "text", uid: "maya", text: "hi", createdAt: new Date(2000, 0, 1) }));
   });
 
+  // GIFs are Plus only: maya has Plus for these, jake doesn't
+  const giveMayaPlus = () => env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "users/maya"), { plusOwned: true }));
+
+  it("GIFs are Plus only", async () => {
+    await assertFails(addDoc(collection(as("jake"), "arenas/third/messages"), gifMessage("jake")));
+    await giveMayaPlus();
+    await assertSucceeds(addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("maya")));
+    // GIFs sent before stay visible to everyone in the arena, Plus or not
+    await assertSucceeds(getDoc(doc(as("jake"), "arenas/third/messages/g1")));
+  });
+
   it("members can send a GIF from GIPHY, as themselves", async () => {
+    await giveMayaPlus();
     await assertSucceeds(addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("maya")));
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("jake")));
     await assertFails(addDoc(collection(as("sam"), "arenas/third/messages"), gifMessage("sam")));
   });
 
   it("a GIF has to be a GIPHY link, with nothing extra", async () => {
+    await giveMayaPlus();
     const send = (g: object) => addDoc(collection(as("maya"), "arenas/third/messages"), gifMessage("maya", g));
     await assertFails(send({ ...gif, url: "https://evil.com/x.gif" }));
     await assertFails(send({ ...gif, url: "https://media.giphy.com.evil.com/x.gif" }));

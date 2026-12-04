@@ -36,7 +36,7 @@ service cloud.firestore {
       return url is string && url.size() <= 500 && url.matches("https://(media[0-9]?|i)[.]giphy[.]com/[^ ]+");
     }
 
-    // a GIF in the chat (the shape is Gif in src/lib/gifs.ts)
+    // a GIF in the chat (the shape is Gif in src/lib/gifs.ts). Plus only
     function isGifMessage(m) {
       return m.keys().hasOnly(["kind", "uid", "gif", "createdAt"])
         && m.kind == "gif"
@@ -48,7 +48,8 @@ service cloud.firestore {
         && isGiphyUrl(m.gif.still)
         && m.gif.width is int && m.gif.width > 0 && m.gif.width <= 1000
         && m.gif.height is int && m.gif.height > 0 && m.gif.height <= 1000
-        && m.gif.title is string && m.gif.title.size() <= 200;
+        && m.gif.title is string && m.gif.title.size() <= 200
+        && hasPlus();
     }
 
     // a photo in the chat. the file has to be one you uploaded to this arena's folder in storage

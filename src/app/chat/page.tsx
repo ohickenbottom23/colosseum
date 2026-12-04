@@ -358,15 +358,19 @@ function Chat() {
                     >
                       <PhotoIcon /> Photos
                     </button>
+                    {/* GIFs are Plus. free players see them locked, and tapping opens the store */}
                     <button
                       type="button"
                       role="menuitem"
+                      className={player?.plusOwned ? undefined : "locked"}
                       onClick={() => {
                         setPlusOpen(false);
-                        setGifsOpen(true);
+                        if (player?.plusOwned) setGifsOpen(true);
+                        else router.push("/plus");
                       }}
                     >
                       <span className="chat-plus-gif">GIF</span> GIFs
+                      {!player?.plusOwned && <span className="plus-tag">PLUS</span>}
                     </button>
                   </div>
                 </>
