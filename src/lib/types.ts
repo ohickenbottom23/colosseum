@@ -76,6 +76,7 @@ export interface Prediction {
   kind?: CallKind; // missing means "yesNo" (every call from before Plus)
   number?: number; // over/under: the number, always ending in .5
   options?: CallOption[]; // multiple choice: 2 to 4 options
+  punishment?: string; // Plus: what the people who get it wrong have to do, up to 80 characters
   deadline: number;
   status: PredictionStatus;
   outcome: Side | null;
@@ -172,6 +173,7 @@ export interface PublicPreview {
   subject: PreviewFace | null; // the person it's about
   subjectLabel: string | null; // or the thing it's about, like "the weather"
   closesAt: number; // when picks close, so a closed call never says "be first"
+  punishment?: string; // what the people who get it wrong have to do (Plus)
   yes: { faces: PreviewFace[]; total: number; multiplier: number | null }; // total = tokens on that side
   no: { faces: PreviewFace[]; total: number; multiplier: number | null };
   kind?: CallKind; // Plus kinds say OVER / UNDER, or show their options

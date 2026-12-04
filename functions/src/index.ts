@@ -284,6 +284,7 @@ export const createCall = onCall(callable, async (request) => {
     subjectId: typeof data.subjectId === "string" && data.subjectId ? data.subjectId : null,
     subjectLabel: typeof data.subjectLabel === "string" && data.subjectLabel.trim() ? data.subjectLabel : null,
     deadline: typeof data.deadline === "number" ? data.deadline : NaN,
+    punishment: typeof data.punishment === "string" && data.punishment.trim() ? data.punishment.trim() : null,
   };
   const side = data.side;
   const stake = typeof data.stake === "number" ? data.stake : NaN;
@@ -365,6 +366,11 @@ export const createCall = onCall(callable, async (request) => {
       resolvedAt: null,
     };
     if (kind === "overUnder") prediction.number = number;
+    // Plus: a punishment for whoever gets it wrong (the free Plus call doesn't cover it)
+    if (call.punishment) {
+      if (!user.plusOwned) throw new HttpsError("permission-denied", "Punishments need Plus");
+      prediction.punishment = call.punishment;
+    }
     if (kind === "multi") prediction.options = buildOptions(newOptions, firstName);
     if (access === "free") prediction.usedFreePlusCall = true;
     // Plus: post a fresh copy every week. only for Plus owners, not the free Plus call
@@ -973,6 +979,7 @@ async function postRepeat(ref: DocumentReference): Promise<boolean> {
     };
     if (old.number !== undefined) copy.number = old.number;
     if (old.options) copy.options = old.options;
+    if (old.punishment) copy.punishment = old.punishment;
     // the creator's pick on the copy is the same side or option, at 0 tokens
     const side = (pickSnap.data() as Position | undefined)?.side ?? sidesOf(old)[0];
     tx.set(copyRef, copy);

@@ -31,6 +31,7 @@ import { formatMultiplier, rankOutlook, sideMultiplier, tierForGlory } from "@/l
 import { Arena, Position, Prediction, PublicPreview, Side } from "@/lib/types";
 import PersonLink from "../../ui/PersonLink";
 import { CallReactions } from "../../ui/Reactions";
+import Punishment from "../../ui/Punishment";
 
 
 export default function CallPage() {
@@ -274,6 +275,7 @@ export default function CallPage() {
       </div>
 
       <p className={call.text ? "call-big" : "call-big removed"}>{callText(call.text)}</p>
+      {call.text && <Punishment text={call.punishment} />}
       {/* the number on an over/under */}
       {kind === "overUnder" && call.text && (
         <div className="number-card">

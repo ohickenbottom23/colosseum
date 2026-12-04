@@ -15,6 +15,7 @@ import { Face } from "./ui/Avatar";
 import { kindOf, sideColor, sideName, sidesOf } from "@/lib/kinds";
 import { flippedSide } from "@/lib/disputes";
 import { Prediction } from "@/lib/types";
+import Punishment from "./ui/Punishment";
 
 // a YES / NO button (OVER / UNDER, or an option in its own color)
 export function choiceClass(call: Prediction, side: Side): string {
@@ -73,6 +74,7 @@ export function CallPostedCard({
       <Link href={`/call/${call.id}`} className="chat-card-title">
         {call.text}
       </Link>
+      <Punishment text={call.punishment} onCream />
       <CallRing call={call} positions={positions} now={now} faceFor={faceFor} />
       <p className="chat-card-status one-line">{statusLine(call, picksCloseAt(call), now, nameOf(call.creatorId))}</p>
       {mine ? (
@@ -109,6 +111,7 @@ export function SettledCard({ message, myUid, nameOf }: { message: ChatMessage; 
       <Link href={`/call/${callId}`} className="chat-card-title">
         {call?.text || "A call"}
       </Link>
+      {message.outcome !== "push" && <Punishment text={call?.punishment} onCream />}
       <p className="chat-card-status">
         {message.byVote ? "Changed by a vote" : `Settled ${call?.settledEarly ? "early " : ""}by ${who(message.uid)}`}
       </p>

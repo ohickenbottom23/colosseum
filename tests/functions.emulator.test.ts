@@ -1390,3 +1390,39 @@ describe("push", { timeout: 60000 }, () => {
     expect(await tokensOf(ctx.jake.uid)).toBe(50);
   });
 });
+
+describe("punishments", { timeout: 60000 }, () => {
+  const make = (ctx: Awaited<ReturnType<typeof setUp>>, punishment: string) =>
+    callFunction("createCall", ctx.maya.token, {
+      arenaId: ctx.arenaId,
+      text: "Jake sleeps in",
+      subjectId: ctx.jake.uid,
+      deadline: Date.now() + DAY,
+      side: "yes",
+      stake: 0,
+      punishment,
+    });
+
+  it("are Plus only", async () => {
+    const ctx = await setUp();
+    expect(await make(ctx, "Loser buys the pizza")).toEqual({ error: "Punishments need Plus" });
+  });
+
+  it("are saved on the call, checked for length, and show on the shared link preview", async () => {
+    const ctx = await setUp();
+    await callFunction("buyPlus", ctx.maya.token, {});
+    expect(await make(ctx, "x".repeat(81))).toEqual({ error: "Keep the punishment under 80 characters" });
+    const made = await make(ctx, "  Loser buys the pizza  ");
+    const callId = made.result.id as string;
+    expect((await readDoc(`predictions/${callId}`)).fields.punishment.stringValue).toBe("Loser buys the pizza");
+    // the preview is rebuilt by a trigger, so give it a moment
+    const preview = await waitFor(() => readDoc(`previews/${callId}`), (p) => !!p?.fields?.punishment);
+    expect(preview.fields.punishment.stringValue).toBe("Loser buys the pizza");
+  });
+
+  it("an empty one is just left off", async () => {
+    const ctx = await setUp();
+    const made = await make(ctx, "   ");
+    expect((await readDoc(`predictions/${made.result.id}`)).fields.punishment).toBeUndefined();
+  });
+});

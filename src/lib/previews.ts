@@ -45,6 +45,7 @@ export function buildPreview(
     no: side("no"),
     reactions: reactionCount,
   };
+  if (call.punishment) preview.punishment = call.punishment;
   // over/under says OVER / UNDER with its number, multiple choice shows each option
   const kind = call.kind ?? "yesNo";
   if (kind === "overUnder") Object.assign(preview, { kind, number: call.number });

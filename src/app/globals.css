@@ -4614,3 +4614,28 @@ button.push-link {
   font-size: 14px;
   color: var(--muted);
 }
+
+/* the punishment on a call (Plus): on the garnet background, or on a cream card */
+.punishment {
+  margin: 6px 0 10px;
+  font-size: 14px;
+  color: var(--cream);
+}
+
+.punishment.on-cream {
+  margin: 4px 0 6px;
+  color: var(--ink);
+}
+
+.punishment-label {
+  margin-right: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cream-muted);
+}
+
+.punishment.on-cream .punishment-label {
+  color: var(--muted);
+}

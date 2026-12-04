@@ -337,6 +337,13 @@ describe("making a call", () => {
     expect(validateNewCall({ ...good, subjectId: null, subjectLabel: "the weather" }, "maya", now)).toBeNull();
   });
 
+  it("a punishment is optional, up to 80 characters", () => {
+    expect(validateNewCall({ ...good, punishment: "Loser buys the pizza" }, "maya", now)).toBeNull();
+    expect(validateNewCall({ ...good, punishment: null }, "maya", now)).toBeNull();
+    expect(validateNewCall({ ...good, punishment: "x".repeat(80) }, "maya", now)).toBeNull();
+    expect(validateNewCall({ ...good, punishment: "x".repeat(81) }, "maya", now)).toBe("Keep the punishment under 80 characters");
+  });
+
   it("needs some text, but not an essay", () => {
     expect(validateNewCall({ ...good, text: "   " }, "maya", now)).toBe("Write your call first");
     expect(validateNewCall({ ...good, text: "x".repeat(201) }, "maya", now)).toBe("Keep it under 200 characters");
@@ -1063,6 +1070,11 @@ describe("public previews of shared calls", () => {
       no: { faces: [{ uid: "jake", name: "Jake", avatar: null }], total: 5, multiplier: 3 },
       reactions: 3,
     });
+  });
+
+  it("has the punishment when there is one", () => {
+    expect(buildPreview({ ...open, punishment: "Loser buys the pizza" }, "Third Floor", positions, users, 3)?.punishment).toBe("Loser buys the pizza");
+    expect(buildPreview(open, "Third Floor", positions, users, 3)).not.toHaveProperty("punishment");
   });
 
   it("never has stakes, the creator, or anything anyone said", () => {

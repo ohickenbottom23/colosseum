@@ -212,6 +212,11 @@ describe("predictions", () => {
     await assertFails(deleteDoc(doc(as("maya"), "predictions/p1")));
   });
 
+  it("nobody can add or change a call's punishment from the app (only createCall sets it, checked there)", async () => {
+    await assertFails(updateDoc(doc(as("maya"), "predictions/p1"), { punishment: "Jake does 100 pushups" }));
+    await assertFails(setDoc(doc(as("maya"), "predictions/p9"), { text: "hi", creatorId: "maya", status: "open", arenaId: "third", punishment: "x" }));
+  });
+
   it("nobody can change when picks close, or mark a pick as on yourself, from the app", async () => {
     await assertFails(updateDoc(doc(as("maya"), "predictions/p1"), { closesAt: Date.now() + 999999 }));
     await assertFails(updateDoc(doc(as("jake"), "predictions/p1/positions/jake"), { onSelf: true }));

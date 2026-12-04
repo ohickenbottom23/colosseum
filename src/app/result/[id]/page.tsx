@@ -19,6 +19,7 @@ import { faceOf } from "../../ui/Avatar";
 import { CloseIcon } from "../../ui/Icons";
 import Logo from "../../ui/Logo";
 import { PickNames } from "../../CallCard";
+import Punishment from "../../ui/Punishment";
 
 // the screen after a call you were in gets settled: did you call it, what it did to your
 // glory and rank, and who was right. home sends you here once per settled call
@@ -122,6 +123,7 @@ export default function ResultPage() {
 
       <div className="panel result-call">
         <p className="result-call-text">{call.text}</p>
+        <Punishment text={call.punishment} />
         <p className="result-call-meta">
           <SidePill call={call} side={call.outcome} />{" "}
           {call.disputeResult === "flipped" ? "Changed by a vote after a dispute" : `Settled by ${nameOf(call.creatorId)}`}
