@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "fs";
 import { Position, Prediction, User } from "./types";
 import {
   stakeFactor,
@@ -820,6 +821,20 @@ describe("losing Glory", () => {
     expect(jake).toMatchObject({ won: false, gloryChange: 0, tokenChange: 0, onSelf: true });
     const after = playerAfter(makeUser({ glory: 120, tokens: 0, rankTier: 1, onTheLine: false }), jake, true);
     expect(after.player.glory).toBe(120);
+  });
+});
+
+// the emulator never checks indexes, so a missing one only breaks the real app. Record's query for
+// someone else's picks (uid == them, arenaId in your shared arenas) needs this one
+describe("indexes", () => {
+  it("someone else's Record has the index its picks query needs", () => {
+    const { indexes } = JSON.parse(readFileSync("firestore.indexes.json", "utf8")) as {
+      indexes: { collectionGroup: string; queryScope: string; fields: { fieldPath: string }[] }[];
+    };
+    const found = indexes.some(
+      (i) => i.collectionGroup === "positions" && i.queryScope === "COLLECTION_GROUP" && i.fields.map((f) => f.fieldPath).join(",") === "uid,arenaId"
+    );
+    expect(found).toBe(true);
   });
 });
 

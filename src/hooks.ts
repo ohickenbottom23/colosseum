@@ -218,7 +218,8 @@ export function useGloryHistory(uid: string | null) {
 }
 
 // someone's picks. arenaIds = null for your own (all of them). for anyone else, only the arenas
-// you share with them, since that's all the rules let you see. empty means nothing to load
+// you share with them, since that's all the rules let you see. empty means nothing to load.
+// someone else's needs the positions (uid, arenaId) index in firestore.indexes.json
 export function usePicks(uid: string | null, arenaIds: string[] | null) {
   const [picks, setPicks] = useState<Position[]>([]);
   const arenaKey = arenaIds === null ? "*" : arenaIds.slice(0, 30).join(",");
@@ -236,7 +237,11 @@ export function usePicks(uid: string | null, arenaIds: string[] | null) {
     return onSnapshot(
       q,
       (snap) => setPicks(snap.docs.map((d) => d.data() as Position)),
-      () => setPicks([])
+      (err) => {
+        // say why, so a missing index or a rules problem doesn't just look like "Nothing here yet"
+        console.error("Loading picks failed", err);
+        setPicks([]);
+      }
     );
   }, [uid, arenaKey]);
 
