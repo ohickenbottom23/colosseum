@@ -1498,6 +1498,24 @@ describe("@ mentions", { timeout: 60000 }, () => {
   });
 });
 
+describe("going past 200 tokens", { timeout: 30000 }, () => {
+  it("winning a call can take you past 200 (only the daily tokens stop there)", async () => {
+    const { maya, jake, callId } = await setUp(); // maya backs YES with 10
+    await fetch(`${FIRESTORE}/users/${jake.uid}?updateMask.fieldPaths=tokens`, {
+      method: "PATCH",
+      headers: ADMIN,
+      body: JSON.stringify({ fields: { tokens: { integerValue: "195" } } }),
+    });
+    await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 100 });
+    await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
+    // 95 left, then his 100 back plus maya's 10
+    expect(await tokensOf(jake.uid)).toBe(205);
+    // and an ad on top still adds its 10
+    expect(await callFunction("watchAd", jake.token, {})).toEqual({ result: { granted: 10 } });
+    expect(await tokensOf(jake.uid)).toBe(215);
+  });
+});
+
 describe("watching an ad for tokens (prototype)", { timeout: 30000 }, () => {
   it("gives 10 tokens once a day", async () => {
     const nora = await newPlayer("Nora");
