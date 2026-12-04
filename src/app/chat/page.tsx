@@ -3,7 +3,8 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addDoc, collection, deleteDoc, doc, serverTimestamp, setDoc } from "firebase/firestore";
-import { db } from "@/firebase";
+import { deleteObject, ref, uploadBytes } from "firebase/storage";
+import { db, storage } from "@/firebase";
 import { useAuthUser, useChat, useMyArenas, useMyPositions, usePlayer, usePlayers } from "@/hooks";
 import { errorText } from "@/format";
 import { defaultArena } from "@/lib/arenas";
@@ -11,6 +12,7 @@ import { dayLabel, memberLine, validateMessage } from "@/lib/chat";
 import { MAX_MESSAGE } from "@/lib/constants";
 import { ChatMessage } from "@/lib/types";
 import { Gif } from "@/lib/gifs";
+import { photoPath } from "@/lib/photos";
 import TabBar from "../TabBar";
 import NewArenaForm from "../NewArenaForm";
 import Avatar, { faceOf } from "../ui/Avatar";
@@ -19,9 +21,11 @@ import Reactions from "../ui/Reactions";
 import PersonLink from "../ui/PersonLink";
 import { CallPostedCard, DisputeCard, SettledCard } from "../ChatCards";
 import GifPicker, { GifImage } from "../GifPicker";
+import { PhotoImage, PhotoViewer, shrinkPhoto } from "../ChatPhotos";
+import { PlusIcon } from "../ui/Icons";
 
-// a message a person sent (text or a GIF), not one of the app's cards
-const fromPerson = (m: ChatMessage) => m.kind === "text" || m.kind === "gif";
+// a message a person sent (text, a GIF, or a photo), not one of the app's cards
+const fromPerson = (m: ChatMessage) => m.kind === "text" || m.kind === "gif" || m.kind === "photo";
 
 // the Chat tab: one live group chat per arena. reading ?arena= needs a Suspense wrapper,
 // or Next can't build this page ahead of time
@@ -52,6 +56,9 @@ function Chat() {
   const [error, setError] = useState("");
   const [menuFor, setMenuFor] = useState<string | null>(null); // the message whose reaction bar is open
   const [gifsOpen, setGifsOpen] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false); // the + menu: Photos and GIFs
+  const [sendingPhoto, setSendingPhoto] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true); // keep following new messages unless you've scrolled up
   const userScrolled = useRef(false); // only your own scrolling (not cards filling in) can unstick it
@@ -148,10 +155,32 @@ function Chat() {
     }
   }
 
+  // a photo from the phone: shrink it, upload it to storage, then post the message that points to it
+  async function sendPhoto(file: File) {
+    if (!uid || !arena) return;
+    setError("");
+    setSendingPhoto(true);
+    stickToBottom.current = true;
+    const path = photoPath(arena.id, uid, crypto.randomUUID());
+    try {
+      const { blob, width, height } = await shrinkPhoto(file);
+      await uploadBytes(ref(storage, path), blob, { contentType: "image/jpeg" });
+      await addDoc(collection(db, "arenas", arena.id, "messages"), { kind: "photo", uid, photo: { path, width, height }, createdAt: serverTimestamp() });
+    } catch (err) {
+      console.error("Sending a photo failed", err);
+      setError(errorText(err, "Couldn't send that photo"));
+      deleteObject(ref(storage, path)).catch(() => {}); // don't leave a file behind if the message didn't post
+    } finally {
+      setSendingPhoto(false);
+    }
+  }
+
   async function remove(m: ChatMessage) {
     if (!arena) return;
     setMenuFor(null);
     await deleteDoc(doc(db, "arenas", arena.id, "messages", m.id)).catch((err) => console.error("Deleting a message failed", err));
+    // a photo's file goes too
+    if (m.kind === "photo" && m.photo) deleteObject(ref(storage, m.photo.path)).catch(() => {});
   }
 
   if (!authUser) return <main><p>Loading...</p></main>;
@@ -233,21 +262,68 @@ function Chat() {
             </div>
           </div>
 
-          {/* white input bar: the GIF button, a rounded box, and the gold send button */}
+          {sendingPhoto && <p className="chat-status">Sending photo...</p>}
+          {/* white input bar, like iMessage: the + (Photos, GIFs) on the left, then the rounded box
+              with the gold send arrow inside it, which shows up once there's something to send */}
           <form className="chat-input" onSubmit={send}>
-            <button type="button" className="chat-gif-button" onClick={() => setGifsOpen(true)} aria-label="Send a GIF">
-              GIF
-            </button>
+            <div className="chat-plus-wrap">
+              <button type="button" className="chat-plus" onClick={() => setPlusOpen(!plusOpen)} aria-label="Photos and GIFs" aria-expanded={plusOpen}>
+                <PlusIcon size={22} />
+              </button>
+              {plusOpen && (
+                <>
+                  <div className="chat-plus-backdrop" onClick={() => setPlusOpen(false)} />
+                  <div className="chat-plus-menu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={sendingPhoto}
+                      onClick={() => {
+                        setPlusOpen(false);
+                        photoInput.current?.click();
+                      }}
+                    >
+                      <PhotoIcon /> Photos
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setPlusOpen(false);
+                        setGifsOpen(true);
+                      }}
+                    >
+                      <span className="chat-plus-gif">GIF</span> GIFs
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
             <input
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              maxLength={MAX_MESSAGE}
-              placeholder={`Message ${arena.name}`}
-              aria-label={`Message ${arena.name}`}
+              ref={photoInput}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = ""; // so picking the same photo again still works
+                if (file) sendPhoto(file);
+              }}
             />
-            <button type="submit" className="chat-send" disabled={!text.trim()} aria-label="Send">
-              <SendIcon />
-            </button>
+            <div className="chat-field">
+              <input
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                maxLength={MAX_MESSAGE}
+                placeholder={`Message ${arena.name}`}
+                aria-label={`Message ${arena.name}`}
+              />
+              {text.trim() && (
+                <button type="submit" className="chat-send" aria-label="Send">
+                  <SendIcon />
+                </button>
+              )}
+            </div>
           </form>
           {error && <p className="error chat-error">{error}</p>}
           <GifPicker open={gifsOpen} onClose={() => setGifsOpen(false)} onPick={sendGif} />
@@ -285,6 +361,7 @@ function ChatRow({
   onDelete: () => void;
 }) {
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [viewing, setViewing] = useState(false); // a photo open full screen
   const mine = message.uid === myUid;
   const isPerson = fromPerson(message);
 
@@ -345,6 +422,12 @@ function ChatRow({
           <div className="chat-gif" {...pressEvents}>
             <GifImage gif={message.gif} />
           </div>
+        ) : message.kind === "photo" && message.photo ? (
+          <div className="chat-photo-wrap" {...pressEvents}>
+            {/* a long press opens reactions, so only a plain tap opens the photo */}
+            <PhotoImage photo={message.photo} onOpen={() => !menuOpen && setViewing(true)} />
+            {viewing && <PhotoViewer path={message.photo.path} onClose={() => setViewing(false)} />}
+          </div>
         ) : (
           <div className="chat-bubble" {...pressEvents}>
             {message.text}
@@ -353,6 +436,16 @@ function ChatRow({
         {reactions}
       </div>
     </div>
+  );
+}
+
+function PhotoIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="5" width="18" height="14" rx="3" />
+      <circle cx="9" cy="10" r="1.8" />
+      <path d="M21 16l-5-5-8 8" />
+    </svg>
   );
 }
 

@@ -32,6 +32,8 @@ npm run dev         # terminal 2, app at localhost:3000
 
 Sign in with Google shows the emulator's fake account picker, so you can make as many test users as you want.
 
+GIFs in chat need a free GIPHY key (developers.giphy.com, an "API" app). Put it in `functions/.secret.local` as `GIPHY_API_KEY=yourkey` (it's gitignored) and restart the emulators. Photos in chat go to the storage emulator, no setup needed.
+
 The emulators save their data to `.emulator-data/` when you stop them with Ctrl+C, and load it next time, so your test accounts and calls stick around. Killing the terminal some other way skips the save. To start over with an empty database, stop the emulators and delete that folder. `npm run test:rules` and `npm run test:functions` always use their own empty emulators.
 
 ## Tests
@@ -74,7 +76,7 @@ The Next.js app runs on Firebase App Hosting, backend `colosseum` in `us-central
 Deploy in this order (backend first, so the site never runs against old rules or functions):
 
 ```bash
-firebase deploy --only firestore:rules,firestore:indexes
+firebase deploy --only firestore:rules,firestore:indexes,storage
 ```
 
 ```bash
@@ -86,6 +88,11 @@ firebase deploy --only apphosting
 ```
 
 The site is at https://colosseum--colosseum-758d1.us-central1.hosted.app.
+
+### Chat photos and GIFs (done once)
+
+- **Storage** for chat photos: Firebase console > Storage > Get started. The bucket's name goes in `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` in `apphosting.yaml` (it's `colosseum-758d1.firebasestorage.app` for new projects, check it matches). `storage.rules` only lets an arena's members see its photos.
+- **GIPHY key** for GIFs: `firebase functions:secrets:set GIPHY_API_KEY`, then deploy functions. The free key allows about 100 searches an hour, so apply for a production key on GIPHY once people are using it.
 
 ### Sign-in settings (console, done once)
 

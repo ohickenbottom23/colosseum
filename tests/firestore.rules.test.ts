@@ -1,5 +1,6 @@
-// checks that firestore.rules stops people from cheating and keeps arenas private.
-// needs the firestore emulator, so run it with: npm run test:rules
+// checks that firestore.rules stops people from cheating and keeps arenas private,
+// and that storage.rules keeps chat photos to the arena they were sent in.
+// needs the firestore and storage emulators, so run it with: npm run test:rules
 import { readFileSync } from "fs";
 import { describe, it, beforeAll, beforeEach, afterAll } from "vitest";
 import {
@@ -33,11 +34,9 @@ let env: RulesTestEnvironment;
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: "demo-colosseum",
-    firestore: {
-      rules: readFileSync("firestore.rules", "utf8"),
-      host: "127.0.0.1",
-      port: 8080,
-    },
+    // no host or port: emulators:exec tells it where the emulators are
+    firestore: { rules: readFileSync("firestore.rules", "utf8") },
+    storage: { rules: readFileSync("storage.rules", "utf8") },
   });
 });
 
@@ -400,6 +399,18 @@ describe("arena chat", () => {
     await assertFails(addDoc(collection(as("maya"), "arenas/third/messages"), { kind: "gif", uid: "maya", gif, createdAt: new Date(2000, 0, 1) }));
   });
 
+  it("members can send a photo from their own folder in this arena", async () => {
+    const photo = (path: string) => ({ kind: "photo", uid: "maya", photo: { path, width: 1600, height: 1200 }, createdAt: serverTimestamp() });
+    const send = (m: object) => addDoc(collection(as("maya"), "arenas/third/messages"), m);
+    await assertSucceeds(send(photo("chat/third/maya/abc-123.jpg")));
+    await assertFails(send(photo("chat/third/jake/abc-123.jpg"))); // someone else's photo
+    await assertFails(send(photo("chat/roommates/maya/abc-123.jpg"))); // another arena's
+    await assertFails(send(photo("chat/third/maya/../jake/abc.jpg")));
+    await assertFails(send(photo("chat/third/maya/abc.png")));
+    await assertFails(send({ ...photo("chat/third/maya/abc.jpg"), photo: { path: "chat/third/maya/abc.jpg", width: 4000, height: 1200 } }));
+    await assertFails(send({ ...photo("chat/third/maya/abc.jpg"), text: "hi" }));
+  });
+
   it("you can delete your own GIF, not someone else's", async () => {
     await assertFails(deleteDoc(doc(as("maya"), "arenas/third/messages/g1")));
     await assertSucceeds(deleteDoc(doc(as("jake"), "arenas/third/messages/g1")));
@@ -539,5 +550,39 @@ describe("everything else", () => {
   it("is locked until we build it", async () => {
     await assertFails(setDoc(doc(as("maya"), "groups/g1"), { name: "hi" }));
     await assertFails(getDoc(doc(as("maya"), "groups/g1")));
+  });
+});
+
+describe("chat photos in storage", () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  const upload = (uid: string, path: string, contentType = "image/jpeg") =>
+    env.authenticatedContext(uid).storage().ref(path).put(jpeg, { contentType }).then(); // .then() makes it a plain promise
+
+  beforeEach(async () => {
+    await env.clearStorage();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref("chat/third/jake/sent.jpg").put(jpeg, { contentType: "image/jpeg" });
+    });
+  });
+
+  it("members can upload to their own folder in the arena, as a JPEG", async () => {
+    await assertSucceeds(upload("maya", "chat/third/maya/new-1.jpg"));
+    await assertFails(upload("maya", "chat/third/jake/new-1.jpg"));
+    await assertFails(upload("sam", "chat/third/sam/new-1.jpg")); // not in the arena
+    await assertFails(upload("maya", "chat/third/maya/new-1.png", "image/png"));
+    await assertFails(upload("maya", "chat/third/maya/new-1.jpg", "text/html"));
+    await assertFails(env.unauthenticatedContext().storage().ref("chat/third/maya/new-2.jpg").put(jpeg, { contentType: "image/jpeg" }).then());
+  });
+
+  it("only the arena's members can see a photo", async () => {
+    await assertSucceeds(env.authenticatedContext("maya").storage().ref("chat/third/jake/sent.jpg").getDownloadURL());
+    await assertFails(env.authenticatedContext("sam").storage().ref("chat/third/jake/sent.jpg").getDownloadURL());
+    await assertFails(env.unauthenticatedContext().storage().ref("chat/third/jake/sent.jpg").getDownloadURL());
+  });
+
+  it("only the person who sent it can delete it, and nothing else goes in storage", async () => {
+    await assertFails(env.authenticatedContext("maya").storage().ref("chat/third/jake/sent.jpg").delete());
+    await assertSucceeds(env.authenticatedContext("jake").storage().ref("chat/third/jake/sent.jpg").delete());
+    await assertFails(upload("maya", "avatars/maya.jpg"));
   });
 });

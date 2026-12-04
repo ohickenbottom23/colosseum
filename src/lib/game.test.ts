@@ -27,6 +27,7 @@ import {
   previewIfRight,
 } from "./resolve";
 import { gifFromGiphy, isGiphyUrl, validateGifSearch } from "./gifs";
+import { chatPhotoSize, fitInside, photoPath } from "./photos";
 import { deadlineFromPreset, validateNewCall, NewCall, closeTimeFor, validateCloseTime } from "./calls";
 import { validateArenaName, isMember, canJoinArena, canMakeArena, canLeaveArena, canRemoveMember, ownerAfterLeaving, defaultArena } from "./arenas";
 import { REACTIONS, isReactionType, reactionId, reactionChips } from "./reactions";
@@ -1160,6 +1161,26 @@ describe("GIFs", () => {
     expect(validateGifSearch("")).toBeNull();
     expect(validateGifSearch("no shot")).toBeNull();
     expect(validateGifSearch("x".repeat(51))).toBe("Keep it under 50 characters");
+  });
+});
+
+describe("chat photos", () => {
+  it("big photos shrink to fit inside 1600, keeping their shape", () => {
+    expect(fitInside(4032, 3024)).toEqual({ width: 1600, height: 1200 });
+    expect(fitInside(3024, 4032)).toEqual({ width: 1200, height: 1600 });
+    expect(fitInside(800, 600)).toEqual({ width: 800, height: 600 });
+    expect(fitInside(10000, 10)).toEqual({ width: 1600, height: 2 });
+  });
+
+  it("are stored under the arena and the sender", () => {
+    expect(photoPath("third", "maya", "abc-123")).toBe("chat/third/maya/abc-123.jpg");
+  });
+
+  it("show at most 240 wide and 320 tall in the chat", () => {
+    expect(chatPhotoSize(1600, 1200)).toEqual({ width: 240, height: 180 });
+    expect(chatPhotoSize(1200, 1600)).toEqual({ width: 240, height: 320 });
+    expect(chatPhotoSize(400, 1600)).toEqual({ width: 80, height: 320 });
+    expect(chatPhotoSize(100, 80)).toEqual({ width: 100, height: 80 });
   });
 });
 

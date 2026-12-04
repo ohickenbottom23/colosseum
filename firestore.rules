@@ -51,6 +51,20 @@ service cloud.firestore {
         && m.gif.title is string && m.gif.title.size() <= 200;
     }
 
+    // a photo in the chat. the file has to be one you uploaded to this arena's folder in storage
+    // (storage.rules only lets members upload there, as themselves). the shape is ChatPhoto in src/lib/photos.ts
+    function isPhotoMessage(m, arenaId) {
+      return m.keys().hasOnly(["kind", "uid", "photo", "createdAt"])
+        && m.kind == "photo"
+        && m.photo is map
+        && m.photo.keys().hasOnly(["path", "width", "height"])
+        && m.photo.keys().hasAll(["path", "width", "height"])
+        && m.photo.path is string
+        && m.photo.path.matches("chat/" + arenaId + "/" + request.auth.uid + "/[A-Za-z0-9_-]+[.]jpg")
+        && m.photo.width is int && m.photo.width > 0 && m.photo.width <= 1600
+        && m.photo.height is int && m.photo.height > 0 && m.photo.height <= 1600;
+    }
+
     // your own arenas, from your own player record
     function myArenaIds() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.arenaIds;
@@ -112,13 +126,13 @@ service cloud.firestore {
       // only written by Cloud Functions, and nobody can edit anything
       match /messages/{messageId} {
         allow read: if inArena(arenaId);
-        // people send text, or a GIF from GIPHY (only GIPHY's image links)
+        // people send text, a GIF from GIPHY (only GIPHY's image links), or a photo they uploaded
         allow create: if inArena(arenaId)
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.createdAt == request.time
-          && (isTextMessage(request.resource.data) || isGifMessage(request.resource.data));
+          && (isTextMessage(request.resource.data) || isGifMessage(request.resource.data) || isPhotoMessage(request.resource.data, arenaId));
         allow update: if false;
-        allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind in ["text", "gif"];
+        allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid && resource.data.kind in ["text", "gif", "photo"];
 
         // reactions on a message: members only, and only your own
         match /reactions/{reactionId} {

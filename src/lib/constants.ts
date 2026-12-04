@@ -57,3 +57,7 @@ export const CHAT_PAGE = 50; // messages loaded at a time
 export const GIF_RATING = "r"; // the most GIPHY search will show: nothing explicit
 export const GIF_RESULTS = 24; // GIFs shown per search
 export const MAX_GIF_SEARCH = 50; // characters in a GIF search
+
+// photos in chat
+export const MAX_PHOTO_SIDE = 1600; // pixels, photos are shrunk to fit inside this before sending
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // the most storage takes (storage.rules has it too)

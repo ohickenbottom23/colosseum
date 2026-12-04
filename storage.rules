@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// photos people send in an arena's chat: chat/{arenaId}/{uid}/{fileName}.jpg
+// only the arena's members can see them, and you can only upload (or delete) your own
+service firebase.storage {
+  match /b/{bucket}/o {
+    // checks your user doc in Firestore, same as the chat's own rules
+    function inArena(arenaId) {
+      return request.auth != null
+        && arenaId in firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get("arenaIds", []);
+    }
+
+    match /chat/{arenaId}/{uid}/{fileName} {
+      allow read: if inArena(arenaId);
+      // the app shrinks photos to a JPEG before sending, so they're well under 5 MB
+      allow create: if inArena(arenaId)
+        && request.auth.uid == uid
+        && fileName.matches("[A-Za-z0-9_-]+[.]jpg")
+        && request.resource.contentType == "image/jpeg"
+        && request.resource.size < 5 * 1024 * 1024;
+      allow update: if false;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // nothing else goes in storage
+    match /{everything=**} {
+      allow read, write: if false;
+    }
+  }
+}
