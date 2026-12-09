@@ -74,7 +74,7 @@ function Arenas() {
   const nameOf = (id: string) => players.find((p) => p.uid === id)?.displayName ?? "Someone";
 
   // the podium order on screen is 2nd, 1st, 3rd so 1st stands in the middle
-  const podiumOrder = [podium[1], podium[0], podium[2]].filter(Boolean) as Ranked[];
+  const podiumOrder = [podium[1], podium[0], podium[2]].filter(Boolean) as Ranked<User>[];
   const callCount = arenaCalls.length >= 100 ? "100+" : String(arenaCalls.length);
   const notPlayedOther = notPlayed.find((u) => u.uid !== authUser.uid);
 

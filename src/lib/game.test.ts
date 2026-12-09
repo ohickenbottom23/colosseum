@@ -8,6 +8,7 @@ import {
   leaderboardScore,
   rankPlayers,
 } from "./glory";
+import { newMember, asPlayer, memberFrom, replayArena, ReplayCall } from "./arenaStats";
 import { dailyGrant, tokensToCollect, canWatchAd, splitPot, isValidTimeZone, localDate, pickTimeZone } from "./tokens";
 import {
   canCreate,
@@ -1923,5 +1924,88 @@ describe("repeat calls", () => {
     expect(repeatStops(call, true, ["maya"])).toBe("subject left");
     expect(repeatStops({ ...call, text: "" }, true, ["maya", "owen"])).toBe("taken down");
     expect(repeatStops({ ...call, subjectId: null, options: [{ id: "a", uid: "sam", label: "Sam" }] }, true, ["maya"])).toBe("an option left");
+  });
+});
+
+describe("Glory per arena", () => {
+  const call = (id: string, outcome: string, resolvedAt: number, positions: Position[], extra: Partial<ReplayCall> = {}): ReplayCall => ({
+    id,
+    status: "resolved",
+    outcome,
+    selfGlory: true,
+    resolvedAt,
+    positions,
+    ...extra,
+  });
+
+  it("everyone starts an arena at 100 as a Recruit", () => {
+    expect(newMember("maya", "a1", 5)).toEqual({
+      uid: "maya", arenaId: "a1", glory: 100, rankTier: 1, onTheLine: false, wins: 0, calls: 0, bestWin: 0, streak: 0, joinedAt: 5,
+    });
+  });
+
+  it("tokens and arena stats go together for the settle math and come apart again", () => {
+    const m = { ...newMember("maya", "a1", 0), glory: 160, rankTier: 2 };
+    const p = asPlayer(42, m);
+    expect(p).toEqual({ tokens: 42, glory: 160, wins: 0, calls: 0, rankTier: 2, onTheLine: false });
+    expect(memberFrom(m, { ...p, glory: 150, wins: 1, calls: 1 })).toEqual({ ...m, glory: 150, wins: 1, calls: 1 });
+  });
+
+  it("replays settled calls oldest first with the new formula", () => {
+    const calls = [
+      // newer one first, to check it sorts
+      call("c2", "yes", 20, [pos("maya", "yes", 50), pos("jake", "no", 50)]),
+      call("c1", "no", 10, [pos("maya", "yes", 50), pos("jake", "no", 50)]),
+    ];
+    const r = replayArena("a1", ["maya", "jake"], 0, calls);
+    // c1: jake +60 maya -15. c2: maya +60 jake -15
+    expect(r.members.get("jake")).toMatchObject({ glory: 145, wins: 1, calls: 2, rankTier: 2, onTheLine: true, streak: 0, bestWin: 50 });
+    expect(r.members.get("maya")).toMatchObject({ glory: 145, wins: 1, calls: 2, streak: 1 });
+    expect(r.picks.get("c1/jake")!.rankResult).toMatchObject({ gloryBefore: 100, gloryAfter: 160, before: 1, after: 2 });
+    expect(r.picks.get("c2/jake")!.rankResult).toMatchObject({ gloryBefore: 160, gloryAfter: 145, after: 2, onTheLine: true });
+    expect(r.points.filter((p) => p.uid === "jake").map((p) => [p.callId, p.glory])).toEqual([["c1", 160], ["c2", 145]]);
+    // he reached Gladiator on the way, so that's his best here
+    expect(r.peaks.get("jake")).toBe(2);
+  });
+
+  it("skips voids and pushes, and counts calls being voted on with the result they have now", () => {
+    const picks = [pos("maya", "yes", 50), pos("jake", "no", 50)];
+    const r = replayArena("a1", ["maya", "jake"], 0, [
+      call("void", "yes", 1, picks, { status: "void" }),
+      call("push", "push", 2, picks),
+      call("none", "none", 3, picks),
+      call("open", null as unknown as string, 4, picks, { status: "open" }),
+      call("vote", "yes", 5, picks, { status: "disputed" }),
+    ]);
+    expect(r.members.get("maya")).toMatchObject({ glory: 160, calls: 1 });
+    expect([...r.picks.keys()]).toEqual(["vote/maya", "vote/jake"]);
+  });
+
+  it("people who left still get their stats here, marked left", () => {
+    const r = replayArena("a1", ["maya"], 0, [call("c1", "no", 10, [pos("maya", "yes", 50), { ...pos("jake", "no", 50), createdAt: 7 }])]);
+    expect(r.members.get("jake")).toMatchObject({ glory: 160, left: true, joinedAt: 7 });
+    expect(r.members.get("maya")!.left).toBeUndefined();
+  });
+
+  it("members who never played still get a start", () => {
+    const r = replayArena("a1", ["maya", "nora"], 3, []);
+    expect(r.members.get("nora")).toEqual(newMember("nora", "a1", 3));
+  });
+
+  it("picks on yourself with Glory off only move tokens, so the replay leaves them out of the record", () => {
+    const r = replayArena("a1", ["maya", "jake"], 0, [
+      call("c1", "no", 10, [pos("maya", "yes", 50), { ...pos("jake", "no", 50), onSelf: true }], { selfGlory: false }),
+    ]);
+    expect(r.members.get("jake")).toMatchObject({ glory: 100, calls: 0, wins: 0 });
+    expect(r.picks.get("c1/jake")!.result).toMatchObject({ onSelf: true, gloryChange: 0, tokenChange: 100 });
+    expect(r.members.get("maya")).toMatchObject({ glory: 85, calls: 1 });
+  });
+
+  it("running it twice gives the same thing", () => {
+    const calls = [call("c1", "no", 10, [pos("maya", "yes", 30), pos("jake", "no", 10), pos("sam", "no", 20)])];
+    const a = replayArena("a1", ["maya", "jake", "sam"], 0, calls);
+    const b = replayArena("a1", ["maya", "jake", "sam"], 0, calls);
+    expect([...a.members.entries()]).toEqual([...b.members.entries()]);
+    expect([...a.picks.entries()]).toEqual([...b.picks.entries()]);
   });
 });

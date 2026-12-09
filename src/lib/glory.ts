@@ -1,4 +1,3 @@
-import { User } from "./types";
 import { WIN_GLORY_PER_TOKEN, MAX_WIN_GLORY, LOSS_GLORY_PER_TOKEN, MAX_LOSS_GLORY, SMOOTH_WINS, SMOOTH_CALLS } from "./constants";
 
 // keep one decimal so small stakes still win and lose a little
@@ -25,13 +24,21 @@ export function applyGlory(current: number, change: number): number {
   return round1(current + change);
 }
 
-export function leaderboardScore(user: Pick<User, "glory" | "wins" | "calls">): number {
+// what the leaderboard needs about someone: their numbers in that arena
+export interface Scored {
+  uid: string;
+  glory: number;
+  wins: number;
+  calls: number;
+}
+
+export function leaderboardScore(user: Pick<Scored, "glory" | "wins" | "calls">): number {
   const accuracy = (user.wins + SMOOTH_WINS) / (user.calls + SMOOTH_CALLS);
   return Math.round(user.glory * accuracy);
 }
 
-export interface Ranked {
-  user: User;
+export interface Ranked<T extends Scored = Scored> {
+  user: T;
   score: number;
   rank: number; // tied players share a rank, like 1, 2, 2, 4
 }
@@ -40,7 +47,7 @@ export interface Ranked {
 // people with no resolved calls go at the bottom so trying the app and losing
 // never ranks you below someone who never played.
 // ties go to more glory, then more calls played
-export function rankPlayers(users: User[]): { ranked: Ranked[]; notPlayed: User[] } {
+export function rankPlayers<T extends Scored>(users: T[]): { ranked: Ranked<T>[]; notPlayed: T[] } {
   const played = users.filter((u) => u.calls > 0);
   const notPlayed = users.filter((u) => u.calls === 0);
 

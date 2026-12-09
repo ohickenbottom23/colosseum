@@ -55,6 +55,31 @@ export interface User {
   createdAt: number;
 }
 
+// arenas/{arenaId}/members/{uid}: someone's Glory, rank, and record in one arena. each arena has
+// its own, so winning in one never moves another. written only by Cloud Functions, and only
+// that arena's members can read it. leaving keeps it (left: true), so rejoining brings it back
+export interface ArenaMember {
+  uid: string;
+  arenaId: string;
+  glory: number;
+  rankTier: number; // 0 Peasant, 1 Recruit to 5 Legend
+  onTheLine: boolean;
+  wins: number;
+  calls: number; // settled calls they took a side on here
+  bestWin: number; // the most tokens they've come out ahead on one call here
+  streak: number; // called it this many times in a row here
+  joinedAt: number;
+  left?: boolean; // not in the arena anymore. hidden from the leaderboard
+}
+
+// arenas/{arenaId}/members/{uid}/glory/{callId}: a point on their Glory chart in that arena,
+// one per call that moved it (the call's id, so doing it again just overwrites it). "start" is
+// the first point, when they joined
+export interface ArenaGloryPoint {
+  at: number;
+  glory: number;
+}
+
 // a group of friends. every call belongs to one arena, and only its members can see it
 export interface Arena {
   id: string;

@@ -80,7 +80,7 @@ export function nextRankState(state: RankState, gloryAfter: number, won: boolean
 
 // for the "If you're right" box: would winning rank you up, or would losing drop you?
 export function rankOutlook(
-  user: Pick<User, "glory" | "rankTier" | "onTheLine">,
+  user: { glory: number; rankTier: number; onTheLine: boolean },
   stake: number,
   gloryIfRight: number
 ): { upTo: string | null; dropTo: string | null } {
