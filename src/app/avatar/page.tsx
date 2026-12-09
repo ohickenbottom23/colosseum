@@ -46,7 +46,7 @@ export default function AvatarPage() {
   if (!authUser || !player || !look) return <main><p>Loading...</p></main>;
 
   const plus = !!player.plusOwned;
-  const peak = player.peakRank ?? player.rankTier ?? 1;
+  const peak = player.peakRank ?? 1;
   const change = (part: Partial<AvatarLook>) => {
     setNote("");
     setLook({ ...look, ...part });

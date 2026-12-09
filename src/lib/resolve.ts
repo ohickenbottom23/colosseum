@@ -1,6 +1,6 @@
 import { Payout, Position, Prediction, RankResult, Side, User, VoidReason } from "./types";
 import { RESOLVE_WINDOW_MS } from "./constants";
-import { contrarianScore, gloryForWin, gloryForLoss, applyGlory, matchedStake } from "./glory";
+import { gloryForWin, gloryForLoss, applyGlory } from "./glory";
 import { splitPot } from "./tokens";
 import { nextRankState, sideMultiplier, tierForGlory } from "./ranks";
 
@@ -78,7 +78,8 @@ export function isEarly(prediction: Pick<Prediction, "deadline">, now: number): 
   return now < prediction.deadline;
 }
 
-type Stats = Pick<User, "tokens" | "glory" | "wins" | "calls">;
+// tokens come from the player, everything else from their stats in the call's arena
+type Stats = { tokens: number; glory: number; wins: number; calls: number };
 
 // a player's numbers after a call ends. refunds give tokens back but don't count as a played call
 export function applyPayout(user: Stats, payout: Payout, counted = true): Stats {
@@ -90,7 +91,7 @@ export function applyPayout(user: Stats, payout: Payout, counted = true): Stats 
   };
 }
 
-export type Player = Pick<User, "tokens" | "glory" | "wins" | "calls" | "rankTier" | "onTheLine">;
+export type Player = Stats & { rankTier: number; onTheLine: boolean };
 
 // a player's numbers and rank after a call ends, plus the rankResult for the result screen.
 // voided calls (counted = false) never move rank, so there's no rankResult for them
@@ -160,9 +161,9 @@ export function settle(positions: Position[], outcome: Side, selfGlory = false):
     }
 
     if (won) {
-      // a win counts only the part of your stake the other side matched
-      const contrarian = contrarianScore(p.uid, p.side, positions);
-      gloryChange = gloryForWin(matchedStake(p.uid, p.side, p.stake, positions), contrarian);
+      // what you won off the other side is everything coming back minus your own stake
+      const tokensWon = (tokenReturns.get(p.uid) ?? 0) - p.stake;
+      gloryChange = gloryForWin(tokensWon, p.stake);
     } else {
       gloryChange = -gloryForLoss(p.stake);
     }

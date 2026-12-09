@@ -42,6 +42,8 @@ export default function Bell({ uid }: { uid: string }) {
     setOpen(false);
     // unlocked rank gear goes straight to the avatar builder
     if (n.type === "mention" && n.arenaId) router.push(`/chat?arena=${n.arenaId}`);
+    // a rank notice opens that arena's board
+    else if (n.arenaId && (n.type === "rank_up" || n.type === "rank_down" || n.type === "on_the_line")) router.push(`/arenas?arena=${n.arenaId}`);
     else router.push(n.type === "gear_unlocked" ? "/avatar" : n.callId ? `/call/${n.callId}` : "/record");
   }
 

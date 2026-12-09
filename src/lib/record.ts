@@ -1,5 +1,16 @@
-import { Payout } from "./types";
+import { Payout, Profile, User } from "./types";
 import { rankName } from "./ranks";
+
+// what anyone signed in can see about a player (profiles/{uid}): who they are and their best rank.
+// never their picks, tokens, or anything from an arena (Glory and rank live in each arena)
+export function profileOf(user: Pick<User, "uid" | "displayName" | "avatar" | "peakRank">): Profile {
+  return {
+    uid: user.uid,
+    name: user.displayName.split(" ")[0],
+    avatar: user.avatar ?? null,
+    peakRank: user.peakRank ?? 1,
+  };
+}
 
 // ---------- stats on someone's record ----------
 // picks on a call about yourself never count here, and calls that didn't count are skipped
@@ -55,16 +66,17 @@ export function settledText(callText: string, payout: Pick<Payout, "won" | "toke
   return `${how}: ${callText} · ${glory(gloryMoved)}, ${tokens(profit)}`;
 }
 
-export function rankUpText(tier: number): string {
-  return `You ranked up to ${rankName(tier)}`;
+// ranks are per arena, so these say which one
+export function rankUpText(tier: number, arenaName: string): string {
+  return `You ranked up to ${rankName(tier)} in ${arenaName}`;
 }
 
-export function rankDownText(tier: number): string {
-  return `You dropped to ${rankName(tier)}`;
+export function rankDownText(tier: number, arenaName: string): string {
+  return `You dropped to ${rankName(tier)} in ${arenaName}`;
 }
 
-export function onTheLineText(tier: number): string {
-  return `You're on the line in ${rankName(tier)}. One more miss drops you.`;
+export function onTheLineText(tier: number, arenaName: string): string {
+  return `You're on the line in ${arenaName}. One more miss there drops you from ${rankName(tier)}.`;
 }
 
 // "Your free Plus call is back. Nobody took the other side, so it didn't count."

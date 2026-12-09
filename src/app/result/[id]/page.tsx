@@ -162,7 +162,9 @@ export default function ResultPage() {
         </div>
         <p className="result-card-meta">
           <span>
+            {/* Glory and rank are per arena, so say which one */}
             <strong>{formatGlory(rank.gloryAfter)} Glory</strong>
+            {arena && <> in {arena.name}</>}
             {next.nextName && !rank.onTheLine && <> · {next.toGo} to {next.nextName}</>}
           </span>
           <span>

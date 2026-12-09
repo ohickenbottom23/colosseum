@@ -506,7 +506,8 @@ describe("someone else's Record", () => {
   beforeEach(async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
-      await setDoc(doc(db, "profiles/sam"), { uid: "sam", name: "Sam", glory: 140, rankTier: 1, wins: 3, calls: 5 });
+      await setDoc(doc(db, "profiles/sam"), { uid: "sam", name: "Sam", avatar: null, peakRank: 2 });
+      // an old Glory chart from before Glory was per arena (the migration removes these)
       await setDoc(doc(db, "profiles/sam/glory/g1"), { at: 1, glory: 140 });
     });
   });
@@ -527,17 +528,59 @@ describe("someone else's Record", () => {
     await assertSucceeds(getDocs(query(collectionGroup(as("sam"), "positions"), where("uid", "==", "sam"))));
   });
 
-  it("anyone signed in sees a player's profile and Glory chart, even with no arena in common", async () => {
+  it("anyone signed in sees a player's profile, even with no arena in common, but no Glory chart there", async () => {
     await assertSucceeds(getDoc(doc(as("maya"), "profiles/sam")));
-    await assertSucceeds(getDocs(collection(as("maya"), "profiles/sam/glory")));
+    await assertFails(getDocs(collection(as("maya"), "profiles/sam/glory")));
     await assertFails(getDoc(doc(signedOut(), "profiles/sam")));
     // but not their full player record
     await assertFails(getDoc(doc(as("maya"), "users/sam")));
   });
 
-  it("nobody can write a profile or Glory chart from the app", async () => {
-    await assertFails(setDoc(doc(as("sam"), "profiles/sam"), { uid: "sam", glory: 9999 }));
+  it("nobody can write a profile from the app", async () => {
+    await assertFails(setDoc(doc(as("sam"), "profiles/sam"), { uid: "sam", peakRank: 5 }));
     await assertFails(setDoc(doc(as("sam"), "profiles/sam/glory/g2"), { at: 2, glory: 9999 }));
+  });
+});
+
+describe("Glory and rank per arena", () => {
+  // maya and jake are in "third", sam is in "roommates". sam used to be in "third" and left
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const stats = (uid: string, arenaId: string, extra = {}) => ({ uid, arenaId, glory: 100, rankTier: 1, onTheLine: false, wins: 0, calls: 0, bestWin: 0, streak: 0, joinedAt: 1, ...extra });
+      await setDoc(doc(db, "arenas/third/members/maya"), stats("maya", "third"));
+      await setDoc(doc(db, "arenas/third/members/jake"), stats("jake", "third"));
+      await setDoc(doc(db, "arenas/third/members/sam"), stats("sam", "third", { left: true }));
+      await setDoc(doc(db, "arenas/third/members/jake/glory/start"), { at: 1, glory: 100 });
+      await setDoc(doc(db, "arenas/roommates/members/sam"), stats("sam", "roommates"));
+      await setDoc(doc(db, "arenas/roommates/members/sam/glory/start"), { at: 1, glory: 100 });
+    });
+  });
+
+  it("an arena's members can see everyone's stats and Glory chart there", async () => {
+    await assertSucceeds(getDoc(doc(as("maya"), "arenas/third/members/jake")));
+    await assertSucceeds(getDocs(collection(as("maya"), "arenas/third/members"))); // the leaderboard
+    await assertSucceeds(getDocs(collection(as("maya"), "arenas/third/members/jake/glory")));
+    await assertSucceeds(getDoc(doc(as("jake"), "arenas/third/members/jake")));
+  });
+
+  it("people outside the arena can't, even someone who used to be in it", async () => {
+    await assertFails(getDoc(doc(as("maya"), "arenas/roommates/members/sam")));
+    await assertFails(getDocs(collection(as("maya"), "arenas/roommates/members")));
+    await assertFails(getDocs(collection(as("maya"), "arenas/roommates/members/sam/glory")));
+    // sam left "third", so his own old stats there are closed to him too
+    await assertFails(getDoc(doc(as("sam"), "arenas/third/members/sam")));
+    await assertFails(getDocs(collection(as("sam"), "arenas/third/members")));
+    await assertFails(getDoc(doc(signedOut(), "arenas/third/members/jake")));
+  });
+
+  it("nobody can write them from the app, not even their own", async () => {
+    await assertFails(setDoc(doc(as("jake"), "arenas/third/members/jake"), { uid: "jake", glory: 9999 }));
+    await assertFails(updateDoc(doc(as("jake"), "arenas/third/members/jake"), { glory: 9999 }));
+    await assertFails(updateDoc(doc(as("maya"), "arenas/third/members/jake"), { glory: 0 }));
+    await assertFails(deleteDoc(doc(as("jake"), "arenas/third/members/jake")));
+    await assertFails(setDoc(doc(as("jake"), "arenas/third/members/jake/glory/x"), { at: 2, glory: 9999 }));
+    await assertFails(setDoc(doc(as("sam"), "arenas/roommates/members/sam"), { uid: "sam", glory: 9999, rankTier: 5 }));
   });
 });
 

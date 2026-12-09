@@ -2,11 +2,12 @@
 
 export const START_GLORY = 100; // there's no floor, Glory can go below 0 (that's Peasant)
 
-export const WIN_BASE = 50; // glory for a full stake win when you were alone against everyone (x1.2 with CROWD_MIN)
-// glory lost on a full stake loss. on an even split (half the others on the other side) a win is
-// 50 x (0.2 + 0.5) = 35, so losing 8.75 makes a win worth 4 losses
-export const LOSS_BASE = 8.75;
-export const CROWD_MIN = 0.2; // even agreeing with everyone pays a little
+// a win: 1.2 Glory per token you won off the other side, only counting up to your own stake
+export const WIN_GLORY_PER_TOKEN = 1.2;
+export const MAX_WIN_GLORY = 120;
+// a loss: 15 Glory per 50 tokens staked. 50 vs 50 wins 60 and loses 15, so a win is worth 4 losses
+export const LOSS_GLORY_PER_TOKEN = 0.3;
+export const MAX_LOSS_GLORY = 30; // staking over 100 doesn't keep scaling the loss
 
 export const START_TOKENS = 50; // what a brand new player gets
 export const DAILY_TOKENS = 50;
@@ -19,7 +20,6 @@ export const AD_SECONDS = 15; // how long the placeholder "ad" runs before you c
 export const DEFAULT_TIME_ZONE = "America/Chicago";
 // you can only switch timezones once a week, so switching can't farm extra daily grants
 export const TIME_ZONE_CHANGE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
-export const MAX_STAKE_FACTOR = 2; // staking over 100 doesn't keep scaling glory
 
 export const RESOLVE_WINDOW_MS = 48 * 60 * 60 * 1000;
 

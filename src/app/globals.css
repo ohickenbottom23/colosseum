@@ -787,6 +787,23 @@ a.rank-strip {
   color: var(--gold);
 }
 
+/* which arena the rank is in, quiet next to the rank name */
+.rank-arena {
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  color: var(--cream-muted);
+}
+
+/* Record: which arena the rank, chart, and stats are for */
+.record-arena {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
 .rank-meta {
   margin: 4px 0 0;
   font-size: 13px;
@@ -1153,6 +1170,32 @@ label.check input {
 
 .arena-pill option {
   color: var(--ink);
+}
+
+/* "How it's ranked" above the podium: small and quiet, it opens a sheet */
+.board-how {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0 auto;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cream-muted);
+  cursor: pointer;
+}
+
+.board-how-sheet p {
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+
+.board-how-sheet .quiet {
+  margin: 0;
+  font-size: 14px;
+  color: var(--cream-muted);
 }
 
 .podium {
