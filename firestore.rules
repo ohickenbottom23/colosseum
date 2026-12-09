@@ -175,6 +175,18 @@ service cloud.firestore {
           allow delete: if inArena(arenaId) && resource.data.uid == request.auth.uid;
         }
       }
+
+      // everyone's Glory, rank, and record in this arena, and their Glory chart here. only the
+      // arena's members can see them (not people who left), and only Cloud Functions write them
+      match /members/{uid} {
+        allow read: if inArena(arenaId);
+        allow write: if false;
+
+        match /glory/{pointId} {
+          allow read: if inArena(arenaId);
+          allow write: if false;
+        }
+      }
     }
 
     // calls are only visible to members of the arena they were posted in.
@@ -229,16 +241,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // what anyone signed in can see about a player, even without sharing an arena: rank,
-    // Glory, stats, and their Glory over time. never their picks. only Cloud Functions write these
+    // what anyone signed in can see about a player, even without sharing an arena: their name,
+    // avatar, and best rank. nothing from any arena. only Cloud Functions write these
     match /profiles/{uid} {
       allow read: if signedIn();
       allow write: if false;
-
-      match /glory/{snapshotId} {
-        allow read: if signedIn();
-        allow write: if false;
-      }
     }
 
     // app announcements, written by hand in the console. everyone signed in can read them
