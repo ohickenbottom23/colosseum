@@ -1172,6 +1172,32 @@ label.check input {
   color: var(--ink);
 }
 
+/* "How it's ranked" above the podium: small and quiet, it opens a sheet */
+.board-how {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0 auto;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cream-muted);
+  cursor: pointer;
+}
+
+.board-how-sheet p {
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+
+.board-how-sheet .quiet {
+  margin: 0;
+  font-size: 14px;
+  color: var(--cream-muted);
+}
+
 .podium {
   display: flex;
   align-items: flex-end;

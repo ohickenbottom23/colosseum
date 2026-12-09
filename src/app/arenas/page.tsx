@@ -22,7 +22,8 @@ import Avatar from "../ui/Avatar";
 import AvatarStack from "../ui/AvatarStack";
 import RankShield from "../ui/RankShield";
 import PersonLink from "../ui/PersonLink";
-import { CrownIcon, GearIcon } from "../ui/Icons";
+import { CrownIcon, GearIcon, InfoIcon } from "../ui/Icons";
+import BottomSheet from "../ui/BottomSheet";
 
 
 // someone on an arena's board: who they are, with their Glory, rank, and record in that arena
@@ -51,6 +52,7 @@ function Arenas() {
   const myPositions = useMyPositions(uid);
   const [arenaId, setArenaId] = useState(useSearchParams().get("arena") ?? "");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [howOpen, setHowOpen] = useState(false); // "How it's ranked"
 
   // the arena you picked, or until you pick, the one you used last. if every arena is just you,
   // there's nothing better to show, so it's your first one (with a nudge to invite people)
@@ -133,6 +135,13 @@ function Arenas() {
             icon
           />
         </div>
+      )}
+
+      {/* the board isn't Glory alone, so a quiet way to find out why someone's above you */}
+      {!justMe && podium.length > 0 && (
+        <button type="button" className="board-how" onClick={() => setHowOpen(true)}>
+          How it&apos;s ranked <InfoIcon />
+        </button>
       )}
 
       {!justMe && podium.length > 0 && (
@@ -227,6 +236,18 @@ function Arenas() {
       )}
 
       {arena && (
+        <>
+        <BottomSheet open={howOpen} onClose={() => setHowOpen(false)} title="How it's ranked">
+          {/* matches leaderboardScore in src/lib/glory.ts: Glory x (wins + 5) / (calls + 10) */}
+          <div className="board-how-sheet">
+            <p>Ranked by Glory × how often you&apos;re right, not Glory alone.</p>
+            <p>
+              Your accuracy starts at 50% and moves as you settle more calls, so one lucky call won&apos;t put you on
+              top. Go 1 for 1 and it&apos;s 55%. Go 10 for 10 and it&apos;s 75%.
+            </p>
+            <p className="quiet">That&apos;s why someone with less Glory can sit above you. Only calls in this arena count.</p>
+          </div>
+        </BottomSheet>
         <ArenaSettings
           key={arena.id}
           open={settingsOpen}
@@ -243,6 +264,7 @@ function Arenas() {
             setArenaId(id);
           }}
         />
+        </>
       )}
 
       <TabBar uid={authUser.uid} arenaIds={player?.arenaIds ?? []} />

@@ -2013,3 +2013,13 @@ describe("Glory per arena", () => {
     expect([...a.picks.entries()]).toEqual([...b.picks.entries()]);
   });
 });
+
+// the numbers in "How it's ranked" on the Arenas page
+describe("the leaderboard explainer's numbers", () => {
+  it("accuracy starts at 50%, 1 for 1 is 55%, 10 for 10 is 75%", () => {
+    // with 100 Glory the score is just accuracy as a percent
+    expect(leaderboardScore({ glory: 100, wins: 0, calls: 0 })).toBe(50);
+    expect(leaderboardScore({ glory: 100, wins: 1, calls: 1 })).toBe(55);
+    expect(leaderboardScore({ glory: 100, wins: 10, calls: 10 })).toBe(75);
+  });
+});
