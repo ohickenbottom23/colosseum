@@ -358,7 +358,7 @@ describe("ranks move when a call is settled", { timeout: 60000 }, () => {
   it("a win past the next floor ranks you up, and the result is saved for the result screen", async () => {
     const ctx = await setUp();
     await setRank(ctx.jake.uid, 148, 1, false);
-    // jake alone on NO with 50 against maya's 10: only her 10 counts, 50 x 1.2 x 0.2 = 12 glory, 148 -> 160
+    // jake alone on NO with 50 against maya's 10: he wins her 10, 1.2 x 10 = 12 glory, 148 -> 160
     const callId = await playOne(ctx, 50, "no");
     expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 160, rankTier: 2, onTheLine: false });
 
@@ -375,13 +375,13 @@ describe("ranks move when a call is settled", { timeout: 60000 }, () => {
     const ctx = await setUp();
     await setRank(ctx.jake.uid, 151, 2, false);
 
-    // losing 10 tokens costs 8.75 x 0.2 = 1.8 glory: 151 -> 149.2, under Gladiator's 150
+    // losing 10 tokens costs 0.3 x 10 = 3 glory: 151 -> 148, under Gladiator's 150
     await playOne(ctx, 10, "yes");
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 149.2, rankTier: 2, onTheLine: true });
+    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 148, rankTier: 2, onTheLine: true });
 
-    // another 1.8: 149.2 -> 147.4, and since he was on the line he drops to Recruit
+    // another 3: 148 -> 145, and since he was on the line he drops to Recruit
     const callId = await playOne(ctx, 10, "yes");
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 147.4, rankTier: 1, onTheLine: false });
+    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 145, rankTier: 1, onTheLine: false });
     const r = (await readDoc(`predictions/${callId}/positions/${ctx.jake.uid}`)).fields.rankResult.mapValue.fields;
     expect([Number(r.before.integerValue), Number(r.after.integerValue)]).toEqual([2, 1]);
   });
@@ -389,7 +389,7 @@ describe("ranks move when a call is settled", { timeout: 60000 }, () => {
   it("a win clears the line", async () => {
     const ctx = await setUp();
     await setRank(ctx.jake.uid, 147, 2, true);
-    await playOne(ctx, 10, "no"); // jake wins 50 x 1.2 x 0.2 = 12: 147 -> 159
+    await playOne(ctx, 10, "no"); // jake wins maya's 10, 1.2 x 10 = 12: 147 -> 159
     expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 159, rankTier: 2, onTheLine: false });
   });
 
@@ -673,9 +673,9 @@ describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
     // jake was right about himself: his 20 back plus maya's 10, and nothing else moves
     const jakeAfter = await userStats(jake.uid);
     expect(jakeAfter).toEqual({ ...jakeBefore, tokens: jakeBefore.tokens + 30 });
-    // maya lost to him like she would to anyone: 8.75 x (10 / 50) = 1.8 Glory, and it counts on her record
+    // maya lost to him like she would to anyone: 0.3 x 10 = 3 Glory, and it counts on her record
     const mayaAfter = await userStats(maya.uid);
-    expect(mayaAfter.glory).toBeCloseTo(mayaBefore.glory - 1.8, 5); // the whole loss comes off, there's no floor
+    expect(mayaAfter.glory).toBeCloseTo(mayaBefore.glory - 3, 5); // the whole loss comes off, there's no floor
     expect(mayaAfter.calls).toBe(mayaBefore.calls + 1);
     expect(mayaAfter.wins).toBe(mayaBefore.wins);
 
@@ -702,7 +702,7 @@ describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
     await setDeadline(callId, Date.now() - 60 * 1000);
     await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
 
-    // jake was right about himself, alone against maya: 50 x 1.2 x 0.2 = 12 Glory
+    // jake was right about himself and won maya's 10: 1.2 x 10 = 12 Glory
     const after = await userStats(jake.uid);
     expect(after.glory).toBeCloseTo(before.glory + 12, 5);
     expect(after.wins).toBe(before.wins + 1);
@@ -1398,7 +1398,7 @@ describe("push", { timeout: 60000 }, () => {
     const call = (await readDoc(`predictions/${ctx.callId}`)).fields;
     expect(call.outcome.stringValue).toBe("no");
     expect(call.disputeResult.stringValue).toBe("flipped");
-    // like settling it NO in the first place: jake takes maya's 10, and wins 50 x 1.2 x 0.2 = 12 Glory
+    // like settling it NO in the first place: jake takes maya's 10, and wins 1.2 x 10 = 12 Glory
     expect(await tokensOf(ctx.jake.uid)).toBe(60);
     expect(await tokensOf(ctx.maya.uid)).toBe(40);
     const jakeAfter = await userStats(ctx.jake.uid);
@@ -1511,7 +1511,7 @@ describe("going past 200 tokens", { timeout: 30000 }, () => {
     await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
     // 95 left, then his 100 back plus maya's 10
     expect(await tokensOf(jake.uid)).toBe(205);
-    // and only maya's 10 counts for Glory: 50 x 1.2 x 10/50 = 12, not 120
+    // and only the 10 he won off maya counts for Glory: 1.2 x 10 = 12, not 120
     expect((await userStats(jake.uid)).glory).toBeCloseTo(gloryBefore + 12, 5);
     // and an ad on top still adds its 10
     expect(await callFunction("watchAd", jake.token, {})).toEqual({ result: { granted: 10 } });

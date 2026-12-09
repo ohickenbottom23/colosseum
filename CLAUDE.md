@@ -31,7 +31,7 @@ Calls
 - You can't make a call about yourself (checked on the server too), but you can pick a side on a call about you, either side.
   - That pick is marked `onSelf` by the server. By default it counts like anyone's: tokens, Glory, rank, wins and calls (`selfGlory` on the call, on for every new call).
   - Make a call has a checkbox, "No Glory for picks on yourself", shown when the call is about a person. Ticked (`selfGlory: false`), the subject's pick only wins or loses tokens (its tokens are in the pot): 0 Glory both ways, no rank change, and it doesn't count toward their wins, calls, streak, or leaderboard score. Calls from before this was a choice don't have `selfGlory` and work that way too. `tokensOnly` in `src/lib/resolve.ts` says which it is, and a tokens-only result has `onSelf` on its payout.
-  - Everyone else is settled exactly like normal. The subject's pick even counts toward other people's contrarian share.
+  - Everyone else is settled exactly like normal. The subject's tokens are still in the pot, so they count toward what the other side wins.
   - Wherever picks are listed, an "On yourself" tag sits next to it. When Glory is off for it, the called-out card and the pick box say "Picks on yourself win tokens, not Glory, on this call."
 - The subject of a call can delete it.
 - Deadline presets: tonight, this week, this month, or a custom date and time (the time starts at 11:59pm, like the presets).
@@ -42,7 +42,7 @@ Kinds of calls (`src/lib/kinds.ts`, `kind` on the call, missing means yes/no)
 - Yes or no: the normal one.
 - Over/under (Plus): what's being counted, plus a number that always ends in .5 (set with − and +) so there's no tie. OVER is saved as "yes" and UNDER as "no", so the pot, multipliers, Glory, settling, and disputes are exactly yes/no. Everywhere a side shows it says OVER / UNDER, with "5 or more" / "4 or fewer" where there's room. The number is labeled "THE NUMBER" (never "line"). Settle buttons say "It went over" / "It went under".
 - Multiple choice (Plus): a question plus 2 to 4 options. An option is a person in the arena (their face) or short text up to 30 characters (the warm #8C6A2E circle). Each option is saved with an id ("a" to "d") and a label, and a pick's side is the option id. It's not about one subject, so cards show who made it. You can't be an option on your own call, and a person who's an option counts like a subject: they can take it down, and their own pick is `onSelf` (counts for Glory unless the creator turned that off).
-  - Pot math is the same rule: everyone on the winning option splits the losers' tokens by stake, each option's return is pot ÷ that option's total, an empty option says "be first", and if nobody picked the winner the pot disappears. contrarian = share of other players on a different option.
+  - Pot math is the same rule: everyone on the winning option splits the losers' tokens by stake, each option's return is pot ÷ that option's total, an empty option says "be first", and if nobody picked the winner the pot disappears. Glory counts every other option's tokens as the other side.
   - Settling is a sheet: pick which option happened, or "Push (none of them, refund everyone)", then the normal confirm step. (Older calls were voided as `didnt_happen` for this. The app now sends a push, and the server still treats the old `"none"` as a push.)
   - A dispute names the option the disputer thinks won (`disputeSide` on the call). The arena votes between the creator's result and that one, same majority and tie rules. On yes/no and over/under `disputeSide` is always the other side.
   - Cards, chat, and the call page show a bar per option (`OptionBars`) instead of the ring.
@@ -87,10 +87,9 @@ Tokens
 
 Glory
 - Start at 100. There's no floor: Glory can go below 0 (the secret Peasant rank).
-- Win: 50 x (0.2 + contrarian) x stakeFactor, where a win's stakeFactor only counts the part of your stake the other side matched: min(your stake, everyone else on other sides' total) (`matchedStake` in `src/lib/glory.ts`). So 100 tokens against someone's 10 wins like 10 against 10 (+12), not +120. On multiple choice every other option counts as the other side. Nobody on the other side yet means nothing to win so far, and the estimate says so
-- Loss: 8.75 x stakeFactor on your own stake, matched or not (on an even split, where half the others picked the other side, a win is 4x a loss). Any stake of 1 or more always loses something
-- contrarian = share of other players who picked the opposite side (0 to 1)
-- stakeFactor = stake / 50, capped at 2
+- Win: min(1.2 x min(tokens won off the other side, your stake), 120) (`gloryForWin` in `src/lib/glory.ts`). "Tokens won off the other side" is your share of the losers' tokens, exactly what `splitPot` pays on top of your stake coming back. So 100 tokens against someone's 10 wins +12, joining 4 others at 50 against one person's 50 wins +12, and 50 alone against four 50s wins +60 (capped at your stake). On multiple choice every other option counts as the other side. Nobody on the other side yet means nothing to win so far, and the estimate says so
+- Loss: 0.3 x your own stake (15 per 50), matched or not, capped at 30. A 1 vs 1 win is 4x a loss (60 vs 15). Any stake of 1 or more always loses something
+- The numbers are `WIN_GLORY_PER_TOKEN`, `MAX_WIN_GLORY`, `LOSS_GLORY_PER_TOKEN` and `MAX_LOSS_GLORY` in `src/lib/constants.ts`
 - Kept to one decimal place, so tiny stakes still win and lose a little
 - A pick on a call about yourself counts for Glory like anyone's, unless the creator turned that off for the call (then 0 either way, see Calls)
 - Leaderboard score = glory x (wins + 5) / (calls + 10), all time

@@ -1,6 +1,6 @@
 import { Payout, Position, Prediction, RankResult, Side, User, VoidReason } from "./types";
 import { RESOLVE_WINDOW_MS } from "./constants";
-import { contrarianScore, gloryForWin, gloryForLoss, applyGlory, matchedStake } from "./glory";
+import { gloryForWin, gloryForLoss, applyGlory } from "./glory";
 import { splitPot } from "./tokens";
 import { nextRankState, sideMultiplier, tierForGlory } from "./ranks";
 
@@ -160,9 +160,9 @@ export function settle(positions: Position[], outcome: Side, selfGlory = false):
     }
 
     if (won) {
-      // a win counts only the part of your stake the other side matched
-      const contrarian = contrarianScore(p.uid, p.side, positions);
-      gloryChange = gloryForWin(matchedStake(p.uid, p.side, p.stake, positions), contrarian);
+      // what you won off the other side is everything coming back minus your own stake
+      const tokensWon = (tokenReturns.get(p.uid) ?? 0) - p.stake;
+      gloryChange = gloryForWin(tokensWon, p.stake);
     } else {
       gloryChange = -gloryForLoss(p.stake);
     }
