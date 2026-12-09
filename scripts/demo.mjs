@@ -66,6 +66,7 @@ const SPARTANS = ["chad", "tanner", "cole", "dylan", "nate", "brett"];
 // filled in as we go: key -> { uid, token }
 const who = {};
 const arenas = {}; // "pike" / "spartans" -> { id, inviteCode }
+const joinedAt = {}; // when each person "signed up", backdated
 
 // ---------- talking to the emulators ----------
 
@@ -241,8 +242,7 @@ async function main() {
     const look = lookOf(key);
     await db.doc(`users/${who[key].uid}`).update({ avatar: look, createdAt: joined, timeZoneChangedAt: joined });
     await db.doc(`profiles/${who[key].uid}`).update({ avatar: look });
-    const first = await db.collection(`profiles/${who[key].uid}/glory`).get();
-    for (const d of first.docs) await d.ref.update({ at: joined });
+    joinedAt[key] = joined;
   }
 
   console.log("Making the arenas...");
@@ -250,6 +250,14 @@ async function main() {
   for (const key of PIKE.slice(1)) await call("joinArena", key, { code: arenas.pike.inviteCode });
   arenas.spartans = await call("createArena", "chad", { name: "OG Spartans" });
   for (const key of SPARTANS.slice(1)) await call("joinArena", key, { code: arenas.spartans.inviteCode });
+  // Glory is per arena: everyone's stats there, and the first point on their chart there, start when they joined
+  for (const [arena, keys] of [["pike", PIKE], ["spartans", SPARTANS]]) {
+    for (const key of keys) {
+      const member = db.doc(`arenas/${arenas[arena].id}/members/${who[key].uid}`);
+      await member.update({ joinedAt: joinedAt[key] });
+      await member.collection("glory").doc("start").update({ at: joinedAt[key] });
+    }
+  }
   await db.doc(`arenas/${arenas.pike.id}`).update({ createdAt: ago(50) });
   await db.doc(`arenas/${arenas.spartans.id}`).update({ createdAt: ago(48) });
 
@@ -393,11 +401,14 @@ async function main() {
   await db.doc(`users/${who.chad.uid}/chatReads/${arenas.pike.id}`).set({ readAt: Timestamp.fromMillis(ago(0, 1, 30)) });
   await db.doc(`users/${who.chad.uid}/chatReads/${arenas.spartans.id}`).set({ readAt: Timestamp.fromMillis(ago(0, 4)) });
 
-  const chad = (await db.doc(`users/${who.chad.uid}`).get()).data();
+  // Glory and rank are per arena, so this shows Pike's
+  const inPike = async (key) => (await db.doc(`arenas/${arenas.pike.id}/members/${who[key].uid}`).get()).data();
+  const chad = await inPike("chad");
+  const chadTokens = (await db.doc(`users/${who.chad.uid}`).get()).data().tokens;
   console.log("");
-  console.log(`Done. Chad: ${chad.glory} Glory, rank ${chad.rankTier}, ${chad.wins} of ${chad.calls} right, streak ${chad.streak}, ${chad.tokens} tokens`);
+  console.log(`Done. Chad in Pike: ${chad.glory} Glory, rank ${chad.rankTier}, ${chad.wins} of ${chad.calls} right, streak ${chad.streak}, ${chadTokens} tokens`);
   for (const key of PIKE.slice(1)) {
-    const u = (await db.doc(`users/${who[key].uid}`).get()).data();
+    const u = await inPike(key);
     console.log(`  ${PEOPLE[key].name}: ${u.glory} Glory, ${u.wins} of ${u.calls}`);
   }
   console.log("");
