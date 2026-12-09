@@ -1610,3 +1610,55 @@ describe("watching an ad for tokens (prototype)", { timeout: 30000 }, () => {
     expect(await callFunction("watchAd", null, {})).toEqual({ error: "Sign in first" });
   });
 });
+
+// ---------- the one-time move to Glory per arena ----------
+
+describe("the migration to Glory per arena", { timeout: 180000 }, () => {
+  it("works everyone's stats out again from history, cleans up the old fields, and gives the same thing twice", async () => {
+    const ctx = await setUp();
+    await playOne(ctx, 20, "no"); // jake wins maya's 10: jake +12, maya −3
+    await playOne(ctx, 50, "yes"); // maya wins 10 of jake's 50: maya +12, jake −15
+
+    // make it look like before the move: stats that don't match history, and Glory on the
+    // player record, the profile, and an old profile chart
+    await setRank(ctx.jake.uid, ctx.arenaId, 999, 5, true);
+    await fetch(`${FIRESTORE}/arenas/${ctx.arenaId}/members/${ctx.maya.uid}`, { method: "DELETE", headers: ADMIN });
+    await setUserFields(ctx.jake.uid, { glory: { integerValue: "150" }, rankTier: { integerValue: "2" }, wins: { integerValue: "3" } });
+    await fetch(`${FIRESTORE}/profiles/${ctx.jake.uid}?updateMask.fieldPaths=glory`, {
+      method: "PATCH",
+      headers: ADMIN,
+      body: JSON.stringify({ fields: { glory: { integerValue: "150" } } }),
+    });
+    await fetch(`${FIRESTORE}/profiles/${ctx.jake.uid}/glory/old`, {
+      method: "PATCH",
+      headers: ADMIN,
+      body: JSON.stringify({ fields: { at: { integerValue: "1" }, glory: { integerValue: "150" } } }),
+    });
+
+    const check = async () => {
+      expect(await rankOf(ctx.jake.uid, ctx.arenaId)).toEqual({ glory: 97, rankTier: 1, onTheLine: true }); // a loss under 100 puts a Recruit on the line
+      expect(await rankOf(ctx.maya.uid, ctx.arenaId)).toEqual({ glory: 109, rankTier: 1, onTheLine: false });
+      const jake = (await readDoc(`arenas/${ctx.arenaId}/members/${ctx.jake.uid}`)).fields;
+      expect([jake.wins, jake.calls, jake.streak, jake.bestWin].map((v) => Number(v.integerValue))).toEqual([1, 2, 0, 10]);
+      const points = await listDocs(`arenas/${ctx.arenaId}/members/${ctx.jake.uid}/glory`);
+      expect(points.map((p) => p.glory).sort()).toEqual([100, 112, 97].sort());
+
+      // the old fields are gone, and the profile has nothing from any arena
+      const user = (await readDoc(`users/${ctx.jake.uid}`)).fields;
+      expect([user.glory, user.rankTier, user.wins, user.calls, user.onTheLine]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+      expect(Number(user.peakRank.integerValue)).toBe(1);
+      expect(Number(user.tokens.integerValue)).toBeGreaterThan(0); // tokens untouched
+      expect(Object.keys((await readDoc(`profiles/${ctx.jake.uid}`)).fields).sort()).toEqual(["avatar", "name", "peakRank", "uid"]);
+      expect(await listDocs(`profiles/${ctx.jake.uid}/glory`)).toEqual([]);
+    };
+
+    const tokensBefore = [await tokensOf(ctx.jake.uid), await tokensOf(ctx.maya.uid)];
+    const first = await callFunction("runMigration", ctx.maya.token, {});
+    expect(first.result.arenas).toBeGreaterThan(0);
+    await check();
+    // running it again changes nothing
+    await callFunction("runMigration", ctx.maya.token, {});
+    await check();
+    expect([await tokensOf(ctx.jake.uid), await tokensOf(ctx.maya.uid)]).toEqual(tokensBefore);
+  });
+});

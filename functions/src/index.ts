@@ -6,11 +6,12 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { defineSecret } from "firebase-functions/params";
 import { AD_TOKENS, DEFAULT_TIME_ZONE, GIF_RATING, GIF_RESULTS, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
-import { Arena, ArenaMember, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
+import { Arena, ArenaMember, NotificationType, Payout, Position, Prediction, RankResult, Side, User, VoidReason } from "../../src/lib/types";
 import { asPlayer, memberFrom, newMember } from "../../src/lib/arenaStats";
 import { applyGlory } from "../../src/lib/glory";
 import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, canRenameArena, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
-import { freeCallBackText, gearUnlockedText, pushText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip } from "../../src/lib/record";
+import { freeCallBackText, gearUnlockedText, pushText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, profileOf } from "../../src/lib/record";
+import { migrateArenaGlory } from "./migrate";
 import {
   canDelete,
   canResolve,
@@ -46,17 +47,6 @@ const db = getFirestore();
 const callable = { invoker: "public" as const };
 
 // ---------- records, profiles, and the bell ----------
-
-// what anyone signed in can see about a player (profiles/{uid}): who they are and their best rank.
-// never their picks, tokens, or anything from an arena (Glory and rank live in each arena)
-function profileOf(user: User): Profile {
-  return {
-    uid: user.uid,
-    name: user.displayName.split(" ")[0],
-    avatar: user.avatar ?? null,
-    peakRank: user.peakRank ?? 1,
-  };
-}
 
 // someone's Glory, rank, and record in one arena
 function memberRef(arenaId: string, uid: string) {
@@ -1298,3 +1288,8 @@ export const runSweep =
   process.env.FUNCTIONS_EMULATOR === "true"
     ? onCall(callable, async () => ({ voided: await sweep() }))
     : undefined;
+
+// the one-time move to Glory per arena (see migrate.ts). on the emulator only, for the tests.
+// for the real database it's run by hand with functions/src/scripts/migrateArenaGlory.ts
+export const runMigration =
+  process.env.FUNCTIONS_EMULATOR === "true" ? onCall(callable, async () => migrateArenaGlory(db)) : undefined;

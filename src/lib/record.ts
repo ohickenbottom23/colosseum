@@ -1,5 +1,16 @@
-import { Payout } from "./types";
+import { Payout, Profile, User } from "./types";
 import { rankName } from "./ranks";
+
+// what anyone signed in can see about a player (profiles/{uid}): who they are and their best rank.
+// never their picks, tokens, or anything from an arena (Glory and rank live in each arena)
+export function profileOf(user: Pick<User, "uid" | "displayName" | "avatar" | "peakRank">): Profile {
+  return {
+    uid: user.uid,
+    name: user.displayName.split(" ")[0],
+    avatar: user.avatar ?? null,
+    peakRank: user.peakRank ?? 1,
+  };
+}
 
 // ---------- stats on someone's record ----------
 // picks on a call about yourself never count here, and calls that didn't count are skipped

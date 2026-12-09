@@ -62,7 +62,8 @@ npm run test:functions
 - Winners get their stake back plus a share of the losers pot, split by how much they staked.
 - Glory win = 1.2 x the tokens you won off the other side, counting at most your own stake, and never more than 120.
 - Glory loss = 0.3 x your stake (15 per 50), capped at 30. Glory has no floor.
-- Leaderboard = glory x (wins + 5) / (calls + 10)
+- Glory and rank are per arena. Everyone starts each arena at 100, and winning in one never moves another. Tokens are one balance.
+- Leaderboard = glory x (wins + 5) / (calls + 10), with each arena's own numbers
 - 50 tokens a day, won't push you past 200.
 - Voids if nobody but the creator joined, if the creator doesn't resolve within 48 hours, or if a dispute vote ties.
 - You can't make a call about yourself, but you can pick a side on one about you.
