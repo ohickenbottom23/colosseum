@@ -36,6 +36,16 @@ GIFs in chat need a free GIPHY key (developers.giphy.com, an "API" app). Put it 
 
 The emulators save their data to `.emulator-data/` when you stop them with Ctrl+C, and load it next time, so your test accounts and calls stick around. Killing the terminal some other way skips the save. To start over with an empty database, stop the emulators and delete that folder. `npm run test:rules` and `npm run test:functions` always use their own empty emulators.
 
+### Demo data
+
+For the presentation there's a ready-made world from our marketing plan: Chad, his Pike brothers (Squid, Aron, Ben, Jake, Tyler, Brody, Mason), and his high school friends in OG Spartans, with six weeks of settled calls, open calls to pick on, chats, and a dispute vote. With the emulators running:
+
+```
+npm run demo
+```
+
+It wipes everything in the emulators first, then builds it fresh (`scripts/demo.mjs`). Sign in as Chad from the account picker. Times like "Picks close in 2h" count from when you run it, so run it again right before recording. It also signs you out, since the accounts are new.
+
 ## Tests
 
 ```
