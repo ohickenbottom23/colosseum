@@ -5,12 +5,12 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { defineSecret } from "firebase-functions/params";
-import { AD_TOKENS, DEFAULT_TIME_ZONE, GIF_RATING, GIF_RESULTS, START_GLORY, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
-import { Arena, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
-import { tierForGlory } from "../../src/lib/ranks";
+import { AD_TOKENS, DEFAULT_TIME_ZONE, GIF_RATING, GIF_RESULTS, START_TOKENS, VOTE_WINDOW_MS } from "../../src/lib/constants";
+import { Arena, ArenaMember, NotificationType, Payout, Position, Prediction, Profile, RankResult, Side, User, VoidReason } from "../../src/lib/types";
+import { asPlayer, memberFrom, newMember } from "../../src/lib/arenaStats";
 import { applyGlory } from "../../src/lib/glory";
 import { canJoinArena, canLeaveArena, canMakeArena, canRemoveMember, canRenameArena, isMember, ownerAfterLeaving, validateArenaName } from "../../src/lib/arenas";
-import { freeCallBackText, gearUnlockedText, pushText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip, statsFromHistory } from "../../src/lib/record";
+import { freeCallBackText, gearUnlockedText, pushText, onTheLineText, rankDownText, rankUpText, settledText, statsAfter, statsAfterFlip } from "../../src/lib/record";
 import {
   canDelete,
   canResolve,
@@ -47,20 +47,26 @@ const callable = { invoker: "public" as const };
 
 // ---------- records, profiles, and the bell ----------
 
-// what anyone signed in can see about a player (profiles/{uid}): never their picks or tokens
+// what anyone signed in can see about a player (profiles/{uid}): who they are and their best rank.
+// never their picks, tokens, or anything from an arena (Glory and rank live in each arena)
 function profileOf(user: User): Profile {
   return {
     uid: user.uid,
     name: user.displayName.split(" ")[0],
     avatar: user.avatar ?? null,
-    glory: user.glory,
-    rankTier: user.rankTier ?? tierForGlory(user.glory),
-    onTheLine: user.onTheLine ?? false,
-    wins: user.wins,
-    calls: user.calls,
-    bestWin: user.bestWin ?? 0,
-    streak: user.streak ?? 0,
+    peakRank: user.peakRank ?? 1,
   };
+}
+
+// someone's Glory, rank, and record in one arena
+function memberRef(arenaId: string, uid: string) {
+  return db.doc(`arenas/${arenaId}/members/${uid}`);
+}
+
+// a new member starts at 100, with the first point on their Glory chart there
+function addMember(tx: Transaction, arenaId: string, uid: string, now: number) {
+  tx.set(memberRef(arenaId, uid), newMember(uid, arenaId, now));
+  tx.set(memberRef(arenaId, uid).collection("glory").doc("start"), { at: now, glory: newMember(uid, arenaId, now).glory });
 }
 
 // the app's own posts in an arena's chat (people can't write these, only Cloud Functions):
@@ -69,24 +75,39 @@ function postToChat(tx: Transaction, arenaId: string, card: Record<string, unkno
   tx.set(db.collection(`arenas/${arenaId}/messages`).doc(), { ...card, createdAt: FieldValue.serverTimestamp() });
 }
 
-// one row in someone's bell
-function notify(tx: Transaction, uid: string, type: NotificationType, text: string, callId: string | null, at: number) {
-  tx.set(db.collection(`users/${uid}/notifications`).doc(), { type, text, callId, at, read: false });
+// one row in someone's bell. arenaId says which arena a rank notice is about
+function notify(tx: Transaction, uid: string, type: NotificationType, text: string, callId: string | null, at: number, arenaId?: string) {
+  const row = { type, text, callId, at, read: false };
+  tx.set(db.collection(`users/${uid}/notifications`).doc(), arenaId ? { ...row, arenaId } : row);
 }
 
-// after a call someone was in is settled (or a vote changes it): a point on their Glory chart
-// if it moved, their public profile, and the bell (the result, and any rank change)
-function recordResult(tx: Transaction, uid: string, before: User, after: User, callId: string, text: string, rank: RankResult) {
+// after a call someone was in is settled (or a vote changes it): a point on their Glory chart in
+// that arena if it moved, their public profile if their best rank went up, and the bell (the
+// result, and any rank change there, naming the arena)
+function recordResult(
+  tx: Transaction,
+  call: LoadedCall,
+  user: User,
+  before: ArenaMember,
+  after: ArenaMember,
+  peakRank: number,
+  callId: string,
+  text: string,
+  rank: RankResult
+) {
   const now = Date.now();
-  if (after.glory !== before.glory) tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: after.glory });
-  tx.set(db.doc(`profiles/${uid}`), profileOf(after));
+  const { arenaId } = call.prediction;
+  const uid = user.uid;
+  // one point per call, so a vote changing it just moves that point
+  if (after.glory !== before.glory) tx.set(memberRef(arenaId, uid).collection("glory").doc(callId), { at: now, glory: after.glory });
+  const peakBefore = user.peakRank ?? 1;
+  if (peakRank !== peakBefore) tx.set(db.doc(`profiles/${uid}`), profileOf({ ...user, peakRank }));
   notify(tx, uid, "settled", text, callId, now);
-  if (rank.after > rank.before) notify(tx, uid, "rank_up", rankUpText(rank.after), null, now);
-  else if (rank.after < rank.before) notify(tx, uid, "rank_down", rankDownText(rank.after), null, now);
-  else if (rank.onTheLine && !rank.onTheLineBefore) notify(tx, uid, "on_the_line", onTheLineText(rank.after), null, now);
-  // the first time their best rank reaches Champion or Legend, that rank's avatar gear unlocks
-  const peakBefore = before.peakRank ?? before.rankTier ?? 1;
-  for (let tier = peakBefore + 1; tier <= (after.peakRank ?? peakBefore); tier++) {
+  if (rank.after > rank.before) notify(tx, uid, "rank_up", rankUpText(rank.after, call.arenaName), null, now, arenaId);
+  else if (rank.after < rank.before) notify(tx, uid, "rank_down", rankDownText(rank.after, call.arenaName), null, now, arenaId);
+  else if (rank.onTheLine && !rank.onTheLineBefore) notify(tx, uid, "on_the_line", onTheLineText(rank.after, call.arenaName), null, now, arenaId);
+  // the first time their best rank in any arena reaches Champion or Legend, that rank's avatar gear unlocks
+  for (let tier = peakBefore + 1; tier <= peakRank; tier++) {
     const gear = gearForTier(tier);
     if (gear) notify(tx, uid, "gear_unlocked", gearUnlockedText(tier, gear.name), null, now);
   }
@@ -123,20 +144,13 @@ export const ensureUser = onCall(callable, async (request) => {
         uid,
         displayName: token.name ?? token.email ?? "Player",
         photoURL: token.picture ?? null,
-        glory: START_GLORY,
         tokens: START_TOKENS,
-        wins: 0,
-        calls: 0,
         missedResolves: 0,
         overruled: 0,
-        arenaIds: [], // they join or make one next
-        rankTier: 1,
-        onTheLine: false,
+        arenaIds: [], // they join or make one next (Glory and rank start there)
         lastGrantDate: localDate(now, timeZone), // starting tokens count as today's
         timeZone,
         timeZoneChangedAt: now,
-        bestWin: 0,
-        streak: 0,
         avatar: randomAvatar(), // a random free look. they can change it on the avatar page
         peakRank: 1,
         plusOwned: false,
@@ -147,26 +161,12 @@ export const ensureUser = onCall(callable, async (request) => {
       if (referredBy) user.referredBy = referredBy;
       tx.set(ref, user);
       if (referredBy) tx.update(db.doc(`users/${referredBy}`), { referralCount: FieldValue.increment(1) });
-      // their public profile, and the first point on their Glory chart
-      tx.set(profileRef, profileOf(user));
-      tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
+      tx.set(profileRef, profileOf(user)); // their public profile
       return;
     }
 
     const user = snap.data() as User;
 
-    // players from before best win and streak were saved: work them out once from their
-    // settled picks (the ones with a rankResult), oldest first
-    let stats: { bestWin: number; streak: number } | null = null;
-    if (typeof user.streak !== "number") {
-      const picks = await tx.get(db.collectionGroup("positions").where("uid", "==", uid));
-      const settled = picks.docs
-        .map((d) => d.data() as Position)
-        .filter((p) => p.result && p.rankResult)
-        .sort((a, b) => a.createdAt - b.createdAt)
-        .map((p) => ({ won: p.result!.won, tokenChange: p.result!.tokenChange, stake: p.stake, onSelf: p.onSelf }));
-      stats = statsFromHistory(settled);
-    }
     // the timezone decides when their day starts for Collect (collectTokens)
     const tz = pickTimeZone(user.timeZone, fromPhone, user.timeZoneChangedAt ?? 0, now);
 
@@ -174,26 +174,19 @@ export const ensureUser = onCall(callable, async (request) => {
     // players made before arenas or ranks existed don't have these yet
     if (!Array.isArray(user.arenaIds)) updates.arenaIds = [];
     if (typeof user.overruled !== "number") updates.overruled = 0;
-    if (typeof user.rankTier !== "number") {
-      updates.rankTier = tierForGlory(user.glory);
-      updates.onTheLine = false;
-    }
-    // players from before avatars get a random free one, and their best rank starts at their rank now
+    // players from before avatars get a random free one
     if (!user.avatar) updates.avatar = randomAvatar();
-    if (typeof user.peakRank !== "number") updates.peakRank = updates.rankTier ?? user.rankTier ?? tierForGlory(user.glory);
+    if (typeof user.peakRank !== "number") updates.peakRank = user.rankTier ?? 1;
     if (tz.changed) {
       updates.timeZone = tz.timeZone;
       updates.timeZoneChangedAt = now;
     }
 
-    if (stats) Object.assign(updates, stats);
     if (Object.keys(updates).length > 0) tx.update(ref, updates);
 
-    // players from before profiles existed get one now, with the first point on their Glory chart
-    if (!profileSnap.exists) {
-      tx.set(profileRef, profileOf({ ...user, ...updates }));
-      tx.set(db.collection(`profiles/${uid}/glory`).doc(), { at: now, glory: user.glory });
-    } else if (stats || updates.avatar) {
+    // players from before profiles existed get one now. one from before Glory was per arena still
+    // has their Glory on it, so it's rewritten without it
+    if (!profileSnap.exists || "glory" in (profileSnap.data() ?? {}) || updates.avatar || updates.peakRank) {
       tx.set(profileRef, profileOf({ ...user, ...updates }));
     }
   });
@@ -254,7 +247,7 @@ export const saveAvatar = onCall(callable, async (request) => {
     if (!snap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
     const user = snap.data() as User;
     const look = request.data?.avatar;
-    const problem = checkAvatar(look, { plusOwned: user.plusOwned, peakRank: user.peakRank ?? user.rankTier });
+    const problem = checkAvatar(look, { plusOwned: user.plusOwned, peakRank: user.peakRank ?? 1 });
     if (problem) throw new HttpsError("invalid-argument", problem);
     const avatar = cleanAvatar(look as AvatarLook);
     tx.update(ref, { avatar });
@@ -528,6 +521,7 @@ export const createArena = onCall(callable, async (request) => {
     const arena: Arena = { id: ref.id, name: name.trim(), ownerId: uid, memberIds: [uid], inviteCode, createdAt: Date.now() };
     tx.set(ref, arena);
     tx.update(userRef, { arenaIds: FieldValue.arrayUnion(ref.id) });
+    addMember(tx, ref.id, uid, Date.now());
   });
 
   return { id: ref.id, inviteCode };
@@ -546,7 +540,7 @@ export const joinArena = onCall(callable, async (request) => {
 
   // the arena list and the member list always change together
   await db.runTransaction(async (tx) => {
-    const [arenaSnap, userSnap] = await Promise.all([tx.get(arenaRef), tx.get(userRef)]);
+    const [arenaSnap, userSnap, memberSnap] = await Promise.all([tx.get(arenaRef), tx.get(userRef), tx.get(memberRef(arenaRef.id, uid))]);
     if (!userSnap.exists) throw new HttpsError("failed-precondition", "Your account isn't set up yet");
     const arena = arenaSnap.data() as Arena;
     const user = userSnap.data() as User;
@@ -557,6 +551,10 @@ export const joinArena = onCall(callable, async (request) => {
 
     tx.update(arenaRef, { memberIds: FieldValue.arrayUnion(uid) });
     tx.update(userRef, { arenaIds: FieldValue.arrayUnion(arenaRef.id) });
+    // back in an arena you left: your Glory and rank there are right where you left them,
+    // so leaving and coming back can't wipe a bad record
+    if (memberSnap.exists) tx.update(memberSnap.ref, { left: FieldValue.delete() });
+    else addMember(tx, arenaRef.id, uid, Date.now());
   });
 
   return { arenaId: arenaRef.id };
@@ -631,7 +629,18 @@ async function loadCall(tx: Transaction, ref: DocumentReference) {
   const userSnaps = await tx.getAll(...[...uids].map((uid) => db.doc(`users/${uid}`)));
   const users = new Map(userSnaps.filter((u) => u.exists).map((u) => [u.id, u.data() as User]));
 
-  return { prediction, positions, users };
+  // everyone's Glory and rank in this arena, and its name for the bell. someone with no stats
+  // here yet (from before Glory was per arena, until the migration runs) starts at 100
+  const arenaSnap = await tx.get(db.doc(`arenas/${prediction.arenaId}`));
+  const arenaName = arenaSnap.exists ? (arenaSnap.data() as Arena).name : "your arena";
+  const memberSnaps = positions.length > 0 ? await tx.getAll(...positions.map((p) => memberRef(prediction.arenaId, p.uid))) : [];
+  const members = new Map<string, ArenaMember>();
+  positions.forEach((p, i) => {
+    const snap = memberSnaps[i];
+    members.set(p.uid, snap.exists ? (snap.data() as ArenaMember) : newMember(p.uid, prediction.arenaId, Date.now()));
+  });
+
+  return { prediction, positions, users, members, arenaName };
 }
 
 type LoadedCall = NonNullable<Awaited<ReturnType<typeof loadCall>>>;
@@ -648,28 +657,31 @@ function finishCall(
 ) {
   // a push is a refund that still goes in the bell and the chat
   const push = isPush(callUpdate.outcome);
-  // build each player's update first so nobody's record gets written twice
+  // build each player's update first so nobody's record gets written twice.
+  // tokens go on the user, Glory and rank on their stats in this arena
   const updates = new Map<string, Record<string, number | boolean | string>>();
   for (const payout of payouts) {
     const user = call.users.get(payout.uid);
-    if (!user) continue;
+    const member = call.members.get(payout.uid);
+    if (!user || !member) continue;
     // a settled call can move your rank. voided ones and pushes (refunds) never do, so no rankResult
-    const { player, rankResult } = playerAfter(user, payout, counted);
+    const { player, rankResult } = playerAfter(asPlayer(user.tokens, member), payout, counted);
     tx.update(ref.collection("positions").doc(payout.uid), rankResult ? { result: payout, rankResult } : { result: payout });
     if (!counted || !rankResult) {
-      updates.set(payout.uid, { ...player });
+      updates.set(payout.uid, { tokens: player.tokens });
       if (push) notify(tx, payout.uid, "settled", pushText(call.prediction.text), ref.id, Date.now());
       continue;
     }
 
-    // a settled pick also moves their streak and best win, and goes on their record and in the bell
+    // a settled pick also moves their streak and best win here, and goes on their record and in the bell
     const stake = call.positions.find((p) => p.uid === payout.uid)?.stake ?? 0;
-    const stats = statsAfter({ bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 }, payout, stake);
-    // their best rank ever only goes up (it unlocks rank gear for their avatar)
-    const fields = { ...player, ...stats, peakRank: peakRankAfter(user.peakRank, player.rankTier) };
-    updates.set(payout.uid, fields);
+    const after: ArenaMember = { ...memberFrom(member, player), ...statsAfter(member, payout, stake) };
+    // their best rank ever, in any arena, only goes up (it unlocks rank gear for their avatar)
+    const peakRank = peakRankAfter(user.peakRank, after.rankTier);
+    updates.set(payout.uid, { tokens: player.tokens, peakRank });
+    tx.set(memberRef(call.prediction.arenaId, payout.uid), after);
     const moved = rankResult.gloryAfter - rankResult.gloryBefore;
-    recordResult(tx, payout.uid, user, { ...user, ...fields }, ref.id, settledText(call.prediction.text, payout, stake, moved), rankResult);
+    recordResult(tx, call, user, member, after, peakRank, ref.id, settledText(call.prediction.text, payout, stake, moved), rankResult);
   }
 
   // a call posted with someone's free Plus call that didn't count gives it back (unless they
@@ -706,18 +718,18 @@ function finishCall(
       callId: ref.id,
       outcome: callUpdate.outcome,
       byVote: false,
-      results: settledLines(payouts, call.users),
+      results: settledLines(payouts, call.members),
     });
   }
 }
 
 // one line per person on a settled card: did they call it, and how much their Glory moved
 // onSelf here means tokens only (a pick on yourself with Glory turned off)
-function settledLines(payouts: Payout[], users: Map<string, User>) {
+function settledLines(payouts: Payout[], members: Map<string, ArenaMember>) {
   return payouts.map((payout) => {
-    const user = users.get(payout.uid);
+    const member = members.get(payout.uid);
     // what really moved (rounded to one decimal, like everywhere else)
-    const moved = user && !payout.onSelf ? applyGlory(user.glory, payout.gloryChange) - user.glory : 0;
+    const moved = member && !payout.onSelf ? applyGlory(member.glory, payout.gloryChange) - member.glory : 0;
     return { uid: payout.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!payout.onSelf };
   });
 }
@@ -843,23 +855,27 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
 
   // build each player's update first so the creator's record only gets written once
   const updates = new Map<string, Record<string, number | boolean | string>>();
+  const moves = new Map<string, number>(); // how much each person's Glory moved, for the chat
   const payouts = payoutsAfterFlip(call.positions, prediction);
   for (const position of call.positions) {
     const user = call.users.get(position.uid);
+    const member = call.members.get(position.uid);
     const payout = payouts.find((p) => p.uid === position.uid);
-    if (!user || !payout || !position.result) continue;
+    if (!user || !member || !payout || !position.result) continue;
 
     // from a push (no rankResult, it never counted) the new result is like settling it fresh
-    const { player, rankResult } = redoResult(user, { result: position.result, rankResult: position.rankResult }, payout);
-    const oldStats = { bestWin: user.bestWin ?? 0, streak: user.streak ?? 0 };
+    const { player, rankResult } = redoResult(asPlayer(user.tokens, member), { result: position.result, rankResult: position.rankResult }, payout);
     const stats = position.rankResult
-      ? statsAfterFlip(oldStats, position.result, payout, position.stake)
-      : statsAfter(oldStats, payout, position.stake);
-    const fields = { ...player, ...stats, peakRank: peakRankAfter(user.peakRank, player.rankTier) };
-    updates.set(position.uid, fields);
+      ? statsAfterFlip(member, position.result, payout, position.stake)
+      : statsAfter(member, payout, position.stake);
+    const after: ArenaMember = { ...memberFrom(member, player), ...stats };
+    const peakRank = peakRankAfter(user.peakRank, after.rankTier);
+    updates.set(position.uid, { tokens: player.tokens, peakRank });
+    moves.set(position.uid, after.glory - member.glory);
+    tx.set(memberRef(prediction.arenaId, position.uid), after);
     const moved = rankResult.gloryAfter - rankResult.gloryBefore;
     const text = `A vote changed the result. ${settledText(call.prediction.text, payout, position.stake, moved)}`;
-    recordResult(tx, position.uid, user, { ...user, ...fields }, ref.id, text, rankResult);
+    recordResult(tx, call, user, member, after, peakRank, ref.id, text, rankResult);
     tx.update(ref.collection("positions").doc(position.uid), { result: payout, rankResult });
     // so home shows them the result screen again with the new result
     tx.delete(db.doc(`users/${position.uid}/seen/${ref.id}`));
@@ -876,9 +892,7 @@ function finishVote(tx: Transaction, ref: DocumentReference, call: LoadedCall, v
   // the chat hears the new result too
   const results = call.positions.map((position) => {
     const payout = payouts.find((p) => p.uid === position.uid)!;
-    const rank = updates.get(position.uid);
-    const before = call.users.get(position.uid);
-    const moved = !payout.onSelf && rank && before ? Number(rank.glory) - before.glory : 0;
+    const moved = !payout.onSelf ? moves.get(position.uid) ?? 0 : 0;
     return { uid: position.uid, won: payout.won, glory: Math.round(moved * 10) / 10, onSelf: !!payout.onSelf };
   });
   postToChat(tx, prediction.arenaId, { kind: "settled", uid: creatorId, callId: ref.id, outcome, byVote: true, results });
@@ -1063,7 +1077,7 @@ async function takeOutOfArena(arenaId: string, targetUid: string, byUid: string,
   const userRef = db.doc(`users/${targetUid}`);
 
   await db.runTransaction(async (tx) => {
-    const arenaSnap = await tx.get(arenaRef);
+    const [arenaSnap, memberSnap] = await Promise.all([tx.get(arenaRef), tx.get(memberRef(arenaId, targetUid))]);
     if (!arenaSnap.exists) throw new HttpsError("not-found", "That arena doesn't exist");
     const arena = arenaSnap.data() as Arena;
 
@@ -1076,6 +1090,9 @@ async function takeOutOfArena(arenaId: string, targetUid: string, byUid: string,
     if (removing) arenaUpdate.removedIds = FieldValue.arrayUnion(targetUid);
     tx.update(arenaRef, arenaUpdate);
     tx.update(userRef, { arenaIds: FieldValue.arrayRemove(arenaId) });
+    // their stats here stay (off the leaderboard), for their picks still to settle and in case they come back
+    if (memberSnap.exists) tx.update(memberSnap.ref, { left: true });
+    else tx.set(memberSnap.ref, { ...newMember(targetUid, arenaId, Date.now()), left: true });
   });
 
   // repeat calls they made here, or that are about them, stop

@@ -20,14 +20,14 @@ import Avatar, { faceOf } from "../../ui/Avatar";
 import { BackIcon, RepeatIcon } from "../../ui/Icons";
 import { repeatDay } from "@/lib/repeats";
 import { SideFaces, subjectFace } from "../../CallCard";
-import { useAuthUser, usePlayer, usePlayers } from "@/hooks";
+import { useArenaMember, useAuthUser, usePlayer, usePlayers } from "@/hooks";
 import { callInviteUrl, callText, dayAndClock, formatGlory, resultLine, settleSummary, statusLine, timeLeft, voidReasonText, errorText } from "@/format";
 import { canDelete, canResolve, canTakeSide, isAbout, isEarly, picksCloseAt, previewIfRight } from "@/lib/resolve";
 import { isPlusKind, kindOf, PUSH, settleLabel, sideHint, sideName, sidesOf } from "@/lib/kinds";
 import SidePill from "../../ui/SidePill";
 import { choiceClass, choiceStyle } from "../../ChatCards";
-import { DAILY_TOKENS, RESOLVE_WINDOW_MS } from "@/lib/constants";
-import { formatMultiplier, rankOutlook, sideMultiplier, tierForGlory } from "@/lib/ranks";
+import { DAILY_TOKENS, RESOLVE_WINDOW_MS, START_GLORY } from "@/lib/constants";
+import { formatMultiplier, rankOutlook, sideMultiplier } from "@/lib/ranks";
 import { Arena, Position, Prediction, PublicPreview, Side } from "@/lib/types";
 import PersonLink from "../../ui/PersonLink";
 import { CallReactions } from "../../ui/Reactions";
@@ -62,6 +62,8 @@ export default function CallView() {
   const [call, setCall] = useState<Prediction | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [positions, setPositions] = useState<Position[]>([]);
+  // your Glory and rank in this call's arena, for "If you're right"
+  const myMember = useArenaMember(call?.arenaId ?? null, uid);
 
   const [side, setSide] = useState<Side | null>(sideFromLink); // checked against the call's sides below
   const [stake, setStake] = useState("");
@@ -192,12 +194,8 @@ export default function CallView() {
 
   // would this pick rank you up if you're right, or drop you if you're wrong?
   const outlook =
-    preview && player && !selfTokensOnly
-      ? rankOutlook(
-          { glory: player.glory, rankTier: player.rankTier ?? tierForGlory(player.glory), onTheLine: player.onTheLine ?? false },
-          amount,
-          preview.gloryChange
-        )
+    preview && !selfTokensOnly
+      ? rankOutlook(myMember ?? { glory: START_GLORY, rankTier: 1, onTheLine: false }, amount, preview.gloryChange)
       : null;
   const isCreator = call.creatorId === authUser.uid;
   const waitingOnResult = call.status === "open" && now >= call.deadline;

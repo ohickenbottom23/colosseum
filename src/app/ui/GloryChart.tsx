@@ -1,10 +1,10 @@
-import { GlorySnapshot } from "@/lib/types";
+import { ArenaGloryPoint } from "@/lib/types";
 import { rankFloor, rankName } from "@/lib/ranks";
 import { RANKS } from "@/lib/constants";
 
 // Glory over time: a simple line, with a dashed line at the next rank's floor.
 // the last point is always "now", so the line reaches today even if nothing changed lately
-export default function GloryChart({ points, glory, tier }: { points: GlorySnapshot[]; glory: number; tier: number }) {
+export default function GloryChart({ points, glory, tier }: { points: ArenaGloryPoint[]; glory: number; tier: number }) {
   const now = Date.now();
   const line = [...points.filter((p) => p.at <= now), { at: now, glory }];
   if (line.length === 1) line.unshift({ at: now - 1, glory }); // just one point: a flat line

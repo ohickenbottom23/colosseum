@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { db } from "@/firebase";
-import { useAuthUser, useCallPositions, useMyArenas, useMyPositions, usePlayer, usePlayers, useSeenResults } from "@/hooks";
+import { useArenaMember, useAuthUser, useCallPositions, useMyArenas, useMyPositions, usePlayer, usePlayers, useSeenResults } from "@/hooks";
+import { defaultArena } from "@/lib/arenas";
+import { newMember } from "@/lib/arenaStats";
 import { Prediction } from "@/lib/types";
 import { isAbout, picksCloseAt } from "@/lib/resolve";
 import { canVote } from "@/lib/disputes";
@@ -34,6 +36,11 @@ export default function Home() {
   const [finished, setFinished] = useState<Prediction[]>([]);
   const router = useRouter();
   const seen = useSeenResults(uid);
+  // Glory and rank are per arena: the strip shows the one you used last
+  const rankArena = arenas.find((a) => a.id === defaultArena(arenas, [...myPositions.values()])) ?? arenas[0] ?? null;
+  const rankMember = useArenaMember(rankArena?.id ?? null, uid);
+  // nothing saved there yet (before the migration) looks like a fresh start
+  const member = rankArena && uid ? rankMember ?? newMember(uid, rankArena.id, 0) : null;
 
   // your arenas, from your own record (the rules check against the same list).
   // joined into a string so the effects below only rerun when it really changes
@@ -153,11 +160,11 @@ export default function Home() {
 
       {player && (
         <>
-          <RankStrip player={player} />
+          {rankArena && member && <RankStrip member={member} arenaName={rankArena.name} />}
           <CollectCard player={player} />
           <AdTokens player={player} />
           {/* new players get a reminder of what's what, until they've had a few calls settle */}
-          {player.calls < 3 && (
+          {(member?.calls ?? 0) < 3 && (
             <p className="explainer">Tokens are what you put behind a call. Glory is your record for being right.</p>
           )}
         </>

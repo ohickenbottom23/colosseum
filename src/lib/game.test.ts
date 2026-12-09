@@ -35,9 +35,9 @@ import { validateArenaName, isMember, canJoinArena, canMakeArena, canLeaveArena,
 import { REACTIONS, isReactionType, reactionId, reactionChips } from "./reactions";
 import { validateMessage, dayLabel, joinNames, memberLine, mentionQuery, mentionMatches, insertMention, mentionsIn, validMentions, splitMentions, mentionText } from "./chat";
 import { canDispute, openingVotes, canVote, voteIsOver, disputeResult, payoutsAfterFlip, redoResult } from "./disputes";
-import { playerAfter } from "./resolve";
+import { playerAfter, Player } from "./resolve";
 import { buildPreview, previewPot, previewSides, previewSummary, settlesLabel } from "./previews";
-import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText } from "./record";
+import { statsAfter, statsFromHistory, statsAfterFlip, settledText, onTheLineText, rankUpText, rankDownText } from "./record";
 import { errorText, resultLine, settleSummary, shortTime, statusLine } from "../format";
 import { tierForGlory, rankName, rankNumeral, gloryToGo, progressToNext, nextRankState, rankOutlook, sideMultiplier, formatMultiplier } from "./ranks";
 
@@ -69,7 +69,9 @@ const makePrediction = (overrides: Partial<Prediction> = {}): Prediction => ({
   ...overrides,
 });
 
-const makeUser = (overrides: Partial<User> = {}): User => ({
+// a person with their numbers in one arena, the way the settle math sees them
+type TestPlayer = User & Player;
+const makeUser = (overrides: Partial<TestPlayer> = {}): TestPlayer => ({
   uid: "jake",
   displayName: "Jake",
   photoURL: null,
@@ -1432,8 +1434,10 @@ describe("what the bell says", () => {
     expect(settledText("Jake skips class", { won: true, tokenChange: 30 }, 10, 12)).toBe("Called it: Jake skips class · +12 Glory, +20 tokens");
     expect(settledText("Jake skips class", { won: false, tokenChange: 0 }, 10, -5)).toBe("Missed: Jake skips class · −5 Glory, −10 tokens");
     expect(settledText("Riley naps", { won: true, tokenChange: 50, onSelf: true }, 15, 0)).toBe("Called it on yourself: Riley naps · +35 tokens");
-    expect(rankUpText(3)).toBe("You ranked up to Centurion");
-    expect(onTheLineText(2)).toBe("You're on the line in Gladiator. One more miss drops you.");
+    // ranks are per arena, so rank notices name it
+    expect(rankUpText(3, "Third Floor")).toBe("You ranked up to Centurion in Third Floor");
+    expect(rankDownText(1, "Third Floor")).toBe("You dropped to Recruit in Third Floor");
+    expect(onTheLineText(2, "Third Floor")).toBe("You're on the line in Third Floor. One more miss there drops you from Gladiator.");
   });
 });
 

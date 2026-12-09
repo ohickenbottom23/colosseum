@@ -5,7 +5,7 @@ import { onAuthStateChanged, signOut, User as AuthUser } from "firebase/auth";
 import { collection, collectionGroup, doc, DocumentSnapshot, getDocs, limit, onSnapshot, orderBy, query, QueryDocumentSnapshot, startAfter, Timestamp, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { auth, db, functions } from "@/firebase";
-import { Announcement, Arena, BellNotification, ChatMessage, GlorySnapshot, Position, Prediction, Profile, Reaction, User } from "@/lib/types";
+import { Announcement, Arena, ArenaGloryPoint, ArenaMember, BellNotification, ChatMessage, Position, Prediction, Profile, Reaction, User } from "@/lib/types";
 
 // errors that mean the saved sign-in is dead (the account is gone, or the session was revoked).
 // Firebase keeps the user "signed in" anyway, so every read fails until we sign out ourselves.
@@ -185,7 +185,7 @@ export function useSeenResults(uid: string | null) {
 
 // ---------- Records ----------
 
-// someone's public profile: rank, Glory, and stats (anyone signed in can see it)
+// someone's public profile: name, avatar, and best rank (anyone signed in can see it)
 export function useProfile(uid: string | null) {
   const [profile, setProfile] = useState<Profile | null>(null);
   useEffect(() => {
@@ -199,17 +199,52 @@ export function useProfile(uid: string | null) {
   return profile;
 }
 
-// their Glory over time, oldest first, for the chart
-export function useGloryHistory(uid: string | null) {
-  const [points, setPoints] = useState<GlorySnapshot[]>([]);
+// ---------- Glory and rank, per arena ----------
+
+// everyone's Glory, rank, and record in one arena (people who left are in here too, marked left)
+export function useArenaMembers(arenaId: string | null) {
+  const [members, setMembers] = useState<ArenaMember[]>([]);
   useEffect(() => {
-    if (!uid) return;
+    if (!arenaId) {
+      setMembers([]);
+      return;
+    }
     return onSnapshot(
-      query(collection(db, "profiles", uid, "glory"), orderBy("at", "asc")),
-      (snap) => setPoints(snap.docs.map((d) => d.data() as GlorySnapshot)),
+      collection(db, "arenas", arenaId, "members"),
+      (snap) => setMembers(snap.docs.map((d) => d.data() as ArenaMember)),
+      () => setMembers([])
+    );
+  }, [arenaId]);
+  return members;
+}
+
+// one person's Glory, rank, and record in one arena. null until it loads (or if they have none yet)
+export function useArenaMember(arenaId: string | null, uid: string | null) {
+  const [member, setMember] = useState<ArenaMember | null>(null);
+  useEffect(() => {
+    setMember(null);
+    if (!arenaId || !uid) return;
+    return onSnapshot(
+      doc(db, "arenas", arenaId, "members", uid),
+      (snap) => setMember(snap.exists() ? (snap.data() as ArenaMember) : null),
+      () => setMember(null)
+    );
+  }, [arenaId, uid]);
+  return member;
+}
+
+// their Glory over time in one arena, oldest first, for the chart
+export function useArenaGloryHistory(arenaId: string | null, uid: string | null) {
+  const [points, setPoints] = useState<ArenaGloryPoint[]>([]);
+  useEffect(() => {
+    setPoints([]);
+    if (!arenaId || !uid) return;
+    return onSnapshot(
+      query(collection(db, "arenas", arenaId, "members", uid, "glory"), orderBy("at", "asc")),
+      (snap) => setPoints(snap.docs.map((d) => d.data() as ArenaGloryPoint)),
       () => setPoints([])
     );
-  }, [uid]);
+  }, [arenaId, uid]);
   return points;
 }
 

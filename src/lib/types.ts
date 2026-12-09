@@ -37,10 +37,7 @@ export interface User {
   freePlusCall?: string; // "unused", or the id of the call it was used on. missing counts as "unused"
   referredBy?: string; // who invited them, if they made their account from someone's invite link
   referralCount?: number; // how many brand new players signed up from their invite links
-  glory: number;
-  tokens: number;
-  wins: number;
-  calls: number; // resolved calls they took a side on
+  tokens: number; // one balance for every arena
   missedResolves: number; // reliability hit for letting calls void
   overruled: number; // calls they settled that a dispute vote overturned
   arenaIds: string[]; // arenas they're in. only Cloud Functions change this, the rules read it
@@ -48,11 +45,16 @@ export interface User {
   lastAdDate?: string; // the last day they watched an ad for tokens (once a day)
   timeZone: string; // like "America/Chicago", decides when their day starts
   timeZoneChangedAt: number; // so they can only switch once a week
-  rankTier: number; // 1 Recruit to 5 Legend. only the settle function changes it
-  onTheLine: boolean; // under their rank's floor. one more settled loss drops them
-  bestWin?: number; // the most tokens they've come out ahead on one call (not counting picks on yourself)
-  streak?: number; // settled calls they've called right in a row. a miss resets it
   createdAt: number;
+  // from before Glory was per arena (it's on arenas/{arenaId}/members/{uid} now). the
+  // migration works those out from history and removes these
+  glory?: number;
+  wins?: number;
+  calls?: number;
+  rankTier?: number;
+  onTheLine?: boolean;
+  bestWin?: number;
+  streak?: number;
 }
 
 // arenas/{arenaId}/members/{uid}: someone's Glory, rank, and record in one arena. each arena has
@@ -212,25 +214,15 @@ export interface PublicPreview {
 }
 
 // profiles/{uid}: what anyone signed in can see about a player, even without sharing an arena.
-// their rank, Glory, and stats, never their picks. written only by Cloud Functions
+// nothing from any arena (Glory and rank are per arena, and only its members see them), just who
+// they are and their best rank ever (their rank gear shows it anyway). written only by Cloud Functions
 export interface Profile {
   uid: string;
   name: string; // first name only
   avatar: AvatarLook | null;
-  glory: number;
-  rankTier: number;
-  onTheLine: boolean;
-  wins: number;
-  calls: number;
-  bestWin: number;
-  streak: number;
+  peakRank: number;
 }
 
-// profiles/{uid}/glory/{id}: a point on their Glory over time chart, saved whenever their Glory changes
-export interface GlorySnapshot {
-  at: number;
-  glory: number;
-}
 
 // users/{uid}/notifications/{id}: the bell. written only by Cloud Functions, and only for
 // the important stuff. the player can only mark them read
@@ -242,7 +234,7 @@ export interface BellNotification {
   type: NotificationType;
   text: string;
   callId: string | null; // tapping it opens this call, or Record if there isn't one
-  arenaId?: string | null; // a mention: tapping it opens that arena's chat
+  arenaId?: string | null; // a mention: tapping it opens that arena's chat. a rank notice: which arena
   at: number;
   read: boolean;
 }

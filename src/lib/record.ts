@@ -55,16 +55,17 @@ export function settledText(callText: string, payout: Pick<Payout, "won" | "toke
   return `${how}: ${callText} · ${glory(gloryMoved)}, ${tokens(profit)}`;
 }
 
-export function rankUpText(tier: number): string {
-  return `You ranked up to ${rankName(tier)}`;
+// ranks are per arena, so these say which one
+export function rankUpText(tier: number, arenaName: string): string {
+  return `You ranked up to ${rankName(tier)} in ${arenaName}`;
 }
 
-export function rankDownText(tier: number): string {
-  return `You dropped to ${rankName(tier)}`;
+export function rankDownText(tier: number, arenaName: string): string {
+  return `You dropped to ${rankName(tier)} in ${arenaName}`;
 }
 
-export function onTheLineText(tier: number): string {
-  return `You're on the line in ${rankName(tier)}. One more miss drops you.`;
+export function onTheLineText(tier: number, arenaName: string): string {
+  return `You're on the line in ${arenaName}. One more miss there drops you from ${rankName(tier)}.`;
 }
 
 // "Your free Plus call is back. Nobody took the other side, so it didn't count."

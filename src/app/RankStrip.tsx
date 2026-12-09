@@ -3,17 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatGlory } from "@/format";
-import { progressToNext, rankName, tierForGlory } from "@/lib/ranks";
-import { User } from "@/lib/types";
+import { progressToNext, rankName } from "@/lib/ranks";
+import { ArenaMember } from "@/lib/types";
 import RankShield from "./ui/RankShield";
 import RankBar from "./ui/RankBar";
 
-// your rank at a glance on home. tapping it opens the leaderboard
-export default function RankStrip({ player }: { player: User }) {
-  // players from before ranks existed get theirs filled in by the server, this covers the moment before
-  const tier = player.rankTier ?? tierForGlory(player.glory);
-  const onTheLine = player.onTheLine ?? false;
-  const next = progressToNext(player.glory, tier);
+// your rank at a glance on home, in one arena (ranks are per arena). tapping it opens Record
+export default function RankStrip({ member, arenaName }: { member: ArenaMember; arenaName: string }) {
+  const tier = member.rankTier;
+  const onTheLine = member.onTheLine;
+  const next = progressToNext(member.glory, tier);
 
   // a rank up while you're looking flips the shield. changing the key replays the animation
   const lastTier = useRef(tier);
@@ -27,9 +26,11 @@ export default function RankStrip({ player }: { player: User }) {
     <Link href="/record" className="panel rank-strip">
       <RankShield key={flips} tier={tier} size={34} onTheLine={onTheLine} flip={flips > 0} />
       <div className="rank-strip-main">
-        <p className="rank-name">{rankName(tier)}</p>
+        <p className="rank-name one-line">
+          {rankName(tier)} <span className="rank-arena">· {arenaName}</span>
+        </p>
         <p className="rank-meta one-line">
-          <strong className="glory">{formatGlory(player.glory)} Glory</strong> · {player.wins} of {player.calls} right
+          <strong className="glory">{formatGlory(member.glory)} Glory</strong> · {member.wins} of {member.calls} right
         </p>
       </div>
       <div className="rank-strip-side">

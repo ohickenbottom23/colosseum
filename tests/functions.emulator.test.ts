@@ -301,9 +301,10 @@ describe("picking a side through takeSide", { timeout: 30000 }, () => {
 // ---------- ranks ----------
 
 // set a player's glory and rank directly (as the admin) to start from a known spot
-async function setRank(uid: string, glory: number, rankTier: number, onTheLine: boolean) {
+// (Glory and rank are per arena, on arenas/{arenaId}/members/{uid})
+async function setRank(uid: string, arenaId: string, glory: number, rankTier: number, onTheLine: boolean) {
   await fetch(
-    `${FIRESTORE}/users/${uid}?updateMask.fieldPaths=glory&updateMask.fieldPaths=rankTier&updateMask.fieldPaths=onTheLine`,
+    `${FIRESTORE}/arenas/${arenaId}/members/${uid}?updateMask.fieldPaths=glory&updateMask.fieldPaths=rankTier&updateMask.fieldPaths=onTheLine`,
     {
       method: "PATCH",
       headers: ADMIN,
@@ -314,8 +315,8 @@ async function setRank(uid: string, glory: number, rankTier: number, onTheLine: 
   );
 }
 
-async function rankOf(uid: string) {
-  const f = (await readDoc(`users/${uid}`)).fields;
+async function rankOf(uid: string, arenaId: string) {
+  const f = (await readDoc(`arenas/${arenaId}/members/${uid}`)).fields;
   return {
     glory: Number(f.glory.doubleValue ?? f.glory.integerValue),
     rankTier: Number(f.rankTier.integerValue),
@@ -350,17 +351,17 @@ async function playOne(ctx: Awaited<ReturnType<typeof setUp>>, jakeStake: number
 }
 
 describe("ranks move when a call is settled", { timeout: 60000 }, () => {
-  it("new players start as Recruits, not on the line", async () => {
-    const sam = await newPlayer("Sam");
-    expect(await rankOf(sam.uid)).toEqual({ glory: 100, rankTier: 1, onTheLine: false });
+  it("new players start as Recruits in an arena, not on the line", async () => {
+    const ctx = await setUp();
+    expect(await rankOf(ctx.jake.uid, ctx.arenaId)).toEqual({ glory: 100, rankTier: 1, onTheLine: false });
   });
 
   it("a win past the next floor ranks you up, and the result is saved for the result screen", async () => {
     const ctx = await setUp();
-    await setRank(ctx.jake.uid, 148, 1, false);
+    await setRank(ctx.jake.uid, ctx.arenaId, 148, 1, false);
     // jake alone on NO with 50 against maya's 10: he wins her 10, 1.2 x 10 = 12 glory, 148 -> 160
     const callId = await playOne(ctx, 50, "no");
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 160, rankTier: 2, onTheLine: false });
+    expect(await rankOf(ctx.jake.uid, ctx.arenaId)).toEqual({ glory: 160, rankTier: 2, onTheLine: false });
 
     const pick = await readDoc(`predictions/${callId}/positions/${ctx.jake.uid}`);
     const r = pick.fields.rankResult.mapValue.fields;
@@ -373,34 +374,91 @@ describe("ranks move when a call is settled", { timeout: 60000 }, () => {
 
   it("a loss under the floor puts you on the line, and the next loss drops you", async () => {
     const ctx = await setUp();
-    await setRank(ctx.jake.uid, 151, 2, false);
+    await setRank(ctx.jake.uid, ctx.arenaId, 151, 2, false);
 
     // losing 10 tokens costs 0.3 x 10 = 3 glory: 151 -> 148, under Gladiator's 150
     await playOne(ctx, 10, "yes");
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 148, rankTier: 2, onTheLine: true });
+    expect(await rankOf(ctx.jake.uid, ctx.arenaId)).toEqual({ glory: 148, rankTier: 2, onTheLine: true });
 
     // another 3: 148 -> 145, and since he was on the line he drops to Recruit
     const callId = await playOne(ctx, 10, "yes");
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 145, rankTier: 1, onTheLine: false });
+    expect(await rankOf(ctx.jake.uid, ctx.arenaId)).toEqual({ glory: 145, rankTier: 1, onTheLine: false });
     const r = (await readDoc(`predictions/${callId}/positions/${ctx.jake.uid}`)).fields.rankResult.mapValue.fields;
     expect([Number(r.before.integerValue), Number(r.after.integerValue)]).toEqual([2, 1]);
   });
 
   it("a win clears the line", async () => {
     const ctx = await setUp();
-    await setRank(ctx.jake.uid, 147, 2, true);
+    await setRank(ctx.jake.uid, ctx.arenaId, 147, 2, true);
     await playOne(ctx, 10, "no"); // jake wins maya's 10, 1.2 x 10 = 12: 147 -> 159
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 159, rankTier: 2, onTheLine: false });
+    expect(await rankOf(ctx.jake.uid, ctx.arenaId)).toEqual({ glory: 159, rankTier: 2, onTheLine: false });
   });
 
   it("a voided call leaves your rank alone", async () => {
     const ctx = await setUp();
-    await setRank(ctx.jake.uid, 147, 2, true);
+    await setRank(ctx.jake.uid, ctx.arenaId, 147, 2, true);
     await callFunction("takeSide", ctx.jake.token, { predictionId: ctx.callId, side: "no", stake: 10 });
     // maya never settles it, so the sweep voids it 48 hours after the deadline
     await setDeadline(ctx.callId, Date.now() - 49 * 60 * 60 * 1000);
     await callFunction("runSweep", ctx.maya.token, {});
-    expect(await rankOf(ctx.jake.uid)).toEqual({ glory: 147, rankTier: 2, onTheLine: true });
+    expect(await rankOf(ctx.jake.uid, ctx.arenaId)).toEqual({ glory: 147, rankTier: 2, onTheLine: true });
+  });
+});
+
+// ---------- Glory per arena ----------
+
+describe("each arena has its own Glory and rank", { timeout: 60000 }, () => {
+  it("making or joining an arena starts you there at 100, with the first point on your chart", async () => {
+    const ctx = await setUp();
+    for (const uid of [ctx.maya.uid, ctx.jake.uid]) {
+      const f = (await readDoc(`arenas/${ctx.arenaId}/members/${uid}`)).fields;
+      expect(Number(f.glory.integerValue ?? f.glory.doubleValue)).toBe(100);
+      expect(Number(f.rankTier.integerValue)).toBe(1);
+      expect(Number(f.calls.integerValue)).toBe(0);
+      expect(f.left).toBeUndefined();
+      expect((await listDocs(`arenas/${ctx.arenaId}/members/${uid}/glory`)).map((p) => p.glory)).toEqual([100]);
+    }
+  });
+
+  it("winning in one arena doesn't move your Glory or rank in another", async () => {
+    const ctx = await setUp();
+    const other = await callFunction("createArena", ctx.maya.token, { name: "Dorm" });
+    await callFunction("joinArena", ctx.jake.token, { code: other.result.inviteCode });
+    await setRank(ctx.jake.uid, ctx.arenaId, 145, 1, false);
+    await playOne(ctx, 50, "no"); // jake wins in Third Floor and ranks up there
+    expect(await rankOf(ctx.jake.uid, ctx.arenaId)).toEqual({ glory: 157, rankTier: 2, onTheLine: false });
+    expect(await rankOf(ctx.jake.uid, other.result.id)).toEqual({ glory: 100, rankTier: 1, onTheLine: false });
+    // maya lost in Third Floor only
+    expect((await rankOf(ctx.maya.uid, ctx.arenaId)).glory).toBe(97);
+    expect((await rankOf(ctx.maya.uid, other.result.id)).glory).toBe(100);
+    // his best rank anywhere went up with it
+    expect(await userField(ctx.jake.uid, "peakRank")).toBe(2);
+  });
+
+  it("leaving keeps your stats there, and coming back brings them back", async () => {
+    const ctx = await setUp();
+    await playOne(ctx, 20, "no"); // jake +12 here
+    await callFunction("leaveArena", ctx.jake.token, { arenaId: ctx.arenaId });
+    const left = (await readDoc(`arenas/${ctx.arenaId}/members/${ctx.jake.uid}`)).fields;
+    expect(left.left.booleanValue).toBe(true);
+    expect(Number(left.glory.integerValue ?? left.glory.doubleValue)).toBe(112);
+
+    // rejoining doesn't wipe the slate
+    await callFunction("joinArena", ctx.jake.token, { code: ctx.inviteCode });
+    const back = (await readDoc(`arenas/${ctx.arenaId}/members/${ctx.jake.uid}`)).fields;
+    expect(back.left).toBeUndefined();
+    expect(Number(back.glory.integerValue ?? back.glory.doubleValue)).toBe(112);
+    expect(Number(back.wins.integerValue)).toBe(1);
+  });
+
+  it("a pick on someone else's call still settles into your stats there after you leave", async () => {
+    const ctx = await setUp(); // maya's call about the weather, YES with 10
+    await callFunction("takeSide", ctx.jake.token, { predictionId: ctx.callId, side: "no", stake: 10 });
+    await callFunction("leaveArena", ctx.jake.token, { arenaId: ctx.arenaId });
+    await callFunction("resolveCall", ctx.maya.token, { predictionId: ctx.callId, outcome: "no" });
+    const f = (await readDoc(`arenas/${ctx.arenaId}/members/${ctx.jake.uid}`)).fields;
+    expect(Number(f.glory.integerValue ?? f.glory.doubleValue)).toBe(112);
+    expect(f.left.booleanValue).toBe(true);
   });
 });
 
@@ -570,7 +628,7 @@ async function overruledOf(uid: string) {
 
 describe("disputes", { timeout: 60000 }, () => {
   it("the whole arena votes, and a majority that goes the other way flips it and marks the creator overruled", async () => {
-    const { maya, jake, sam, callId, inviteCode } = await settledThreeWay();
+    const { maya, jake, sam, callId, inviteCode, arenaId } = await settledThreeWay();
     // nora's in the arena but didn't pick a side. she still gets a vote
     const nora = await newPlayer("Nora");
     await callFunction("joinArena", nora.token, { code: inviteCode });
@@ -598,7 +656,7 @@ describe("disputes", { timeout: 60000 }, () => {
     // now it's as if maya settled it NO: she's down her 10, and jake and sam split the 60 (20 + 30 stakes, plus 10)
     expect(await tokensOf(maya.uid)).toBe(30);
     expect((await tokensOf(jake.uid)) + (await tokensOf(sam.uid))).toBe(30 + 20 + 60);
-    expect((await rankOf(jake.uid)).glory).toBeGreaterThan(100);
+    expect((await rankOf(jake.uid, arenaId)).glory).toBeGreaterThan(100);
     expect(await overruledOf(maya.uid)).toBe(1);
     expect(await overruledOf(jake.uid)).toBe(0);
 
@@ -641,10 +699,12 @@ describe("disputes", { timeout: 60000 }, () => {
   });
 });
 
-async function userStats(uid: string) {
-  const f = (await readDoc(`users/${uid}`)).fields;
+// their tokens, and their Glory and record in one arena
+async function userStats(uid: string, arenaId: string) {
+  const u = (await readDoc(`users/${uid}`)).fields;
+  const f = (await readDoc(`arenas/${arenaId}/members/${uid}`)).fields;
   const num = (v: { integerValue?: string; doubleValue?: number }) => Number(v.integerValue ?? v.doubleValue);
-  return { tokens: num(f.tokens), glory: num(f.glory), wins: num(f.wins), calls: num(f.calls), rankTier: num(f.rankTier) };
+  return { tokens: num(u.tokens), glory: num(f.glory), wins: num(f.wins), calls: num(f.calls), rankTier: num(f.rankTier) };
 }
 
 describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
@@ -665,16 +725,16 @@ describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
     // maya made the call, it isn't about her, so her pick isn't marked
     expect((await readDoc(`predictions/${callId}/positions/${maya.uid}`)).fields.onSelf).toBeUndefined();
 
-    const jakeBefore = await userStats(jake.uid); // 30 tokens after his 20
-    const mayaBefore = await userStats(maya.uid);
+    const jakeBefore = await userStats(jake.uid, arenaId); // 30 tokens after his 20
+    const mayaBefore = await userStats(maya.uid, arenaId);
     await setDeadline(callId, Date.now() - 60 * 1000);
     await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
 
     // jake was right about himself: his 20 back plus maya's 10, and nothing else moves
-    const jakeAfter = await userStats(jake.uid);
+    const jakeAfter = await userStats(jake.uid, arenaId);
     expect(jakeAfter).toEqual({ ...jakeBefore, tokens: jakeBefore.tokens + 30 });
     // maya lost to him like she would to anyone: 0.3 x 10 = 3 Glory, and it counts on her record
-    const mayaAfter = await userStats(maya.uid);
+    const mayaAfter = await userStats(maya.uid, arenaId);
     expect(mayaAfter.glory).toBeCloseTo(mayaBefore.glory - 3, 5); // the whole loss comes off, there's no floor
     expect(mayaAfter.calls).toBe(mayaBefore.calls + 1);
     expect(mayaAfter.wins).toBe(mayaBefore.wins);
@@ -698,12 +758,12 @@ describe("picking a side on a call about yourself", { timeout: 60000 }, () => {
     const callId = made.result.id as string;
     expect((await readDoc(`predictions/${callId}`)).fields.selfGlory.booleanValue).toBe(true);
     await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 10 });
-    const before = await userStats(jake.uid);
+    const before = await userStats(jake.uid, arenaId);
     await setDeadline(callId, Date.now() - 60 * 1000);
     await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
 
     // jake was right about himself and won maya's 10: 1.2 x 10 = 12 Glory
-    const after = await userStats(jake.uid);
+    const after = await userStats(jake.uid, arenaId);
     expect(after.glory).toBeCloseTo(before.glory + 12, 5);
     expect(after.wins).toBe(before.wins + 1);
     expect(after.calls).toBe(before.calls + 1);
@@ -772,13 +832,14 @@ async function listDocs(path: string): Promise<Record<string, unknown>[]> {
 }
 
 describe("records, profiles and the bell", { timeout: 60000 }, () => {
-  it("a new player gets a public profile and the first point on their Glory chart", async () => {
+  it("a new player gets a public profile with nothing from any arena on it", async () => {
     const nora = await newPlayer("Nora");
     const profile = (await readDoc(`profiles/${nora.uid}`)).fields;
-    expect(Number(profile.glory.integerValue ?? profile.glory.doubleValue)).toBe(100);
+    expect(Object.keys(profile).sort()).toEqual(["avatar", "name", "peakRank", "uid"]);
     expect(profile.name.stringValue).toBe("Nora"); // first name only
-    expect(profile.tokens).toBeUndefined(); // tokens stay private
-    expect((await listDocs(`profiles/${nora.uid}/glory`)).map((g) => g.glory)).toEqual([100]);
+    expect(Number(profile.peakRank.integerValue)).toBe(1);
+    // and no Glory on their own record either: that starts in each arena they join
+    expect((await readDoc(`users/${nora.uid}`)).fields.glory).toBeUndefined();
   });
 
   it("settling saves Glory points, stats, the profile, and a bell row for everyone in it", async () => {
@@ -793,20 +854,25 @@ describe("records, profiles and the bell", { timeout: 60000 }, () => {
     const maya = await listDocs(`users/${ctx.maya.uid}/notifications`);
     expect(maya.find((n) => n.type === "settled")!.text).toMatch(/^Missed: Rank test/);
 
-    // jake's Glory went up, so his chart has a second point, and his profile and stats moved
-    expect((await listDocs(`profiles/${ctx.jake.uid}/glory`)).length).toBe(2);
-    const profile = (await readDoc(`profiles/${ctx.jake.uid}`)).fields;
-    expect(Number(profile.wins.integerValue)).toBe(1);
-    expect(Number(profile.streak.integerValue)).toBe(1);
-    expect(Number(profile.bestWin.integerValue)).toBe(10);
+    // jake's Glory went up in this arena, so his chart there has a second point (the call's), and his stats there moved
+    const points = await listDocs(`arenas/${ctx.arenaId}/members/${ctx.jake.uid}/glory`);
+    expect(points.map((p) => p.glory).sort()).toEqual([100, 112]); // "start", and this call's
+    const stats = (await readDoc(`arenas/${ctx.arenaId}/members/${ctx.jake.uid}`)).fields;
+    expect(Number(stats.wins.integerValue)).toBe(1);
+    expect(Number(stats.streak.integerValue)).toBe(1);
+    expect(Number(stats.bestWin.integerValue)).toBe(10);
+    // none of it on his public profile
+    expect((await readDoc(`profiles/${ctx.jake.uid}`)).fields.glory).toBeUndefined();
   });
 
-  it("a rank up goes in the bell", async () => {
+  it("a rank up goes in the bell, naming the arena", async () => {
     const ctx = await setUp();
-    await setRank(ctx.jake.uid, 145, 1, false); // 5 short of Gladiator
+    await setRank(ctx.jake.uid, ctx.arenaId, 145, 1, false); // 5 short of Gladiator
     await playOne(ctx, 50, "no");
     const jake = await listDocs(`users/${ctx.jake.uid}/notifications`);
-    expect(jake.find((n) => n.type === "rank_up")?.text).toBe("You ranked up to Gladiator");
+    const up = jake.find((n) => n.type === "rank_up")!;
+    expect(up.text).toBe("You ranked up to Gladiator in Third Floor");
+    expect(up.arenaId).toBe(ctx.arenaId);
   });
 
   it("a tokens-only pick on yourself doesn't touch the streak or best win", async () => {
@@ -816,9 +882,9 @@ describe("records, profiles and the bell", { timeout: 60000 }, () => {
     await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 20 });
     await setDeadline(callId, Date.now() - 60 * 1000);
     await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
-    const profile = (await readDoc(`profiles/${jake.uid}`)).fields;
-    expect(Number(profile.streak.integerValue)).toBe(0);
-    expect(Number(profile.bestWin.integerValue)).toBe(0);
+    const stats = (await readDoc(`arenas/${arenaId}/members/${jake.uid}`)).fields;
+    expect(Number(stats.streak.integerValue)).toBe(0);
+    expect(Number(stats.bestWin.integerValue)).toBe(0);
     expect((await listDocs(`users/${jake.uid}/notifications`)).find((n) => n.type === "settled")!.text).toMatch(/on yourself/);
   });
 
@@ -987,7 +1053,7 @@ describe("avatars", { timeout: 60000 }, () => {
     await callFunction("saveAvatar", nora.token, { avatar: { ...LOOK, glory: 9999 } });
     const f = (await readDoc(`users/${nora.uid}`)).fields;
     expect(f.avatar.mapValue.fields.glory).toBeUndefined();
-    expect(Number(f.glory.integerValue ?? f.glory.doubleValue)).toBe(100);
+    expect(f.glory).toBeUndefined();
   });
 
   it("players from before avatars get one, and their best rank starts at their rank", async () => {
@@ -1310,16 +1376,16 @@ describe("rank gear in the bell", { timeout: 60000 }, () => {
   it("reaching Champion for the first time unlocks the laurel, and only once", async () => {
     const ctx = await setUp();
     // jake is a Centurion just under Champion, with a best rank of Centurion
-    await setRank(ctx.jake.uid, 399, 3, false);
+    await setRank(ctx.jake.uid, ctx.arenaId, 399, 3, false);
     await setUserFields(ctx.jake.uid, { peakRank: { integerValue: "3" } });
     await playOne(ctx, 50, "no"); // jake wins with a big stake
-    expect((await rankOf(ctx.jake.uid)).rankTier).toBe(4);
+    expect((await rankOf(ctx.jake.uid, ctx.arenaId)).rankTier).toBe(4);
     expect(await userField(ctx.jake.uid, "peakRank")).toBe(4);
     const texts = (await listDocs(`users/${ctx.jake.uid}/notifications`)).filter((n) => n.type === "gear_unlocked").map((n) => n.text);
     expect(texts).toEqual(["You made Champion · The laurel is unlocked for your avatar"]);
 
     // dropping and climbing back doesn't say it again
-    await setRank(ctx.jake.uid, 399, 3, false);
+    await setRank(ctx.jake.uid, ctx.arenaId, 399, 3, false);
     await playOne(ctx, 50, "no");
     expect((await listDocs(`users/${ctx.jake.uid}/notifications`)).filter((n) => n.type === "gear_unlocked")).toHaveLength(1);
   });
@@ -1364,14 +1430,14 @@ describe("push", { timeout: 60000 }, () => {
   it("nobody wins or loses: stakes back, no Glory or record change, and the chat says it was a push", async () => {
     const ctx = await setUp(); // maya backs YES with 10
     await callFunction("takeSide", ctx.jake.token, { predictionId: ctx.callId, side: "no", stake: 10 });
-    const before = await userStats(ctx.jake.uid);
+    const before = await userStats(ctx.jake.uid, ctx.arenaId);
     expect(await callFunction("resolveCall", ctx.maya.token, { predictionId: ctx.callId, outcome: "push" })).toEqual({ result: { status: "resolved" } });
 
     const call = (await readDoc(`predictions/${ctx.callId}`)).fields;
     expect(call.outcome.stringValue).toBe("push");
     expect(await tokensOf(ctx.maya.uid)).toBe(50);
     expect(await tokensOf(ctx.jake.uid)).toBe(50);
-    const after = await userStats(ctx.jake.uid);
+    const after = await userStats(ctx.jake.uid, ctx.arenaId);
     expect(after.glory).toBe(before.glory);
     expect(after.calls).toBe(before.calls);
     expect(after.rankTier).toBe(before.rankTier);
@@ -1389,7 +1455,7 @@ describe("push", { timeout: 60000 }, () => {
     await callFunction("joinArena", sam.token, { code: ctx.inviteCode });
     await callFunction("takeSide", ctx.jake.token, { predictionId: ctx.callId, side: "no", stake: 10 });
     await callFunction("resolveCall", ctx.maya.token, { predictionId: ctx.callId, outcome: "push" });
-    const jakeBefore = await userStats(ctx.jake.uid);
+    const jakeBefore = await userStats(ctx.jake.uid, ctx.arenaId);
 
     expect(await callFunction("disputeCall", ctx.jake.token, { predictionId: ctx.callId })).toEqual({ error: "Pick what really happened" });
     expect(await callFunction("disputeCall", ctx.jake.token, { predictionId: ctx.callId, side: "no" })).toEqual({ result: { status: "disputed" } });
@@ -1401,7 +1467,7 @@ describe("push", { timeout: 60000 }, () => {
     // like settling it NO in the first place: jake takes maya's 10, and wins 1.2 x 10 = 12 Glory
     expect(await tokensOf(ctx.jake.uid)).toBe(60);
     expect(await tokensOf(ctx.maya.uid)).toBe(40);
-    const jakeAfter = await userStats(ctx.jake.uid);
+    const jakeAfter = await userStats(ctx.jake.uid, ctx.arenaId);
     expect(jakeAfter.glory).toBeCloseTo(jakeBefore.glory + 12, 5);
     expect(jakeAfter.calls).toBe(jakeBefore.calls + 1);
     expect(jakeAfter.wins).toBe(jakeBefore.wins + 1);
@@ -1500,19 +1566,19 @@ describe("@ mentions", { timeout: 60000 }, () => {
 
 describe("going past 200 tokens", { timeout: 30000 }, () => {
   it("winning a call can take you past 200 (only the daily tokens stop there)", async () => {
-    const { maya, jake, callId } = await setUp(); // maya backs YES with 10
+    const { maya, jake, callId, arenaId } = await setUp(); // maya backs YES with 10
     await fetch(`${FIRESTORE}/users/${jake.uid}?updateMask.fieldPaths=tokens`, {
       method: "PATCH",
       headers: ADMIN,
       body: JSON.stringify({ fields: { tokens: { integerValue: "195" } } }),
     });
     await callFunction("takeSide", jake.token, { predictionId: callId, side: "no", stake: 100 });
-    const gloryBefore = (await userStats(jake.uid)).glory;
+    const gloryBefore = (await userStats(jake.uid, arenaId)).glory;
     await callFunction("resolveCall", maya.token, { predictionId: callId, outcome: "no" });
     // 95 left, then his 100 back plus maya's 10
     expect(await tokensOf(jake.uid)).toBe(205);
     // and only the 10 he won off maya counts for Glory: 1.2 x 10 = 12, not 120
-    expect((await userStats(jake.uid)).glory).toBeCloseTo(gloryBefore + 12, 5);
+    expect((await userStats(jake.uid, arenaId)).glory).toBeCloseTo(gloryBefore + 12, 5);
     // and an ad on top still adds its 10
     expect(await callFunction("watchAd", jake.token, {})).toEqual({ result: { granted: 10 } });
     expect(await tokensOf(jake.uid)).toBe(215);

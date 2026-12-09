@@ -7,7 +7,9 @@ import { useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
 import { auth, functions } from "@/firebase";
 import { httpsCallable } from "firebase/functions";
-import { useAuthUser, useCalls, useGloryHistory, useMyArenas, usePicks, usePlayer, usePlayers, useProfile } from "@/hooks";
+import { useArenaGloryHistory, useArenaMember, useAuthUser, useCalls, useMyArenas, useMyPositions, usePicks, usePlayer, usePlayers, useProfile } from "@/hooks";
+import { defaultArena } from "@/lib/arenas";
+import { newMember } from "@/lib/arenaStats";
 import { formatGlory, statusLine, tokenProfit } from "@/format";
 import { formatMultiplier, progressToNext, rankName } from "@/lib/ranks";
 import { picksCloseAt } from "@/lib/resolve";
@@ -23,9 +25,10 @@ import { BackIcon, CheckIcon, CrossIcon, GearIcon, RefundIcon } from "./ui/Icons
 
 type Row = { pick: Position; call: Prediction };
 
-// Record: your settled calls and how you're doing, or someone else's.
-// uid = null is yours. anyone else's shows only what the rules let you see: their picks in arenas
-// you share with them. with no arena in common it's just their rank, Glory, and stats
+// Record: your settled calls and how you're doing, or someone else's, one arena at a time
+// (Glory and rank are per arena). uid = null is yours. anyone else's shows only what the rules let
+// you see: their stats and picks in arenas you share with them. with no arena in common it's
+// just who they are and their best rank
 export default function RecordView({ uid }: { uid: string | null }) {
   const router = useRouter();
   const { authUser, loading } = useAuthUser();
@@ -37,14 +40,20 @@ export default function RecordView({ uid }: { uid: string | null }) {
   const players = usePlayers(me);
   const myArenas = useMyArenas(me);
   const profile = useProfile(target);
-  const history = useGloryHistory(target);
+  const myPositions = useMyPositions(me);
 
   // the arenas you share with them (all of yours when it's you)
   const shared = isMe ? myArenas : myArenas.filter((a) => target && a.memberIds.includes(target));
   const picks = usePicks(target, isMe ? null : shared.map((a) => a.id));
   const calls = useCalls(picks.map((p) => p.predictionId));
 
-  const [arenaFilter, setArenaFilter] = useState("all");
+  // which arena: the one you picked, or until you pick, the one you used last (like Home)
+  const [arenaId, setArenaId] = useState("");
+  const startOn = defaultArena(shared, [...myPositions.values()]);
+  const arena = shared.find((a) => a.id === arenaId) ?? shared.find((a) => a.id === startOn) ?? shared[0] ?? null;
+  const savedMember = useArenaMember(arena?.id ?? null, target);
+  const history = useArenaGloryHistory(arena?.id ?? null, target);
+
   const [filter, setFilter] = useState<"all" | "won" | "lost" | "mine" | "settled" | "open" | "theirs">(isMe ? "all" : "settled");
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -56,14 +65,13 @@ export default function RecordView({ uid }: { uid: string | null }) {
 
   const nameOf = (u: string) => players.find((p) => p.uid === u)?.displayName ?? profile?.name ?? "Someone";
   const firstName = (profile?.name ?? nameOf(target)).split(" ")[0];
-  const arenaName = (id: string) => myArenas.find((a) => a.id === id)?.name ?? "";
   const now = Date.now();
 
   // every pick we can see, with its call, newest first
   const rows: Row[] = picks
     .map((pick) => ({ pick, call: calls[pick.predictionId] }))
     .filter((r): r is Row => !!r.call)
-    .filter((r) => arenaFilter === "all" || r.call.arenaId === arenaFilter)
+    .filter((r) => r.call.arenaId === arena?.id)
     .sort((a, b) => (b.call.resolvedAt ?? b.call.createdAt) - (a.call.resolvedAt ?? a.call.createdAt));
 
   const settled = rows.filter((r) => r.pick.result);
@@ -74,13 +82,11 @@ export default function RecordView({ uid }: { uid: string | null }) {
   else if (filter === "open") shown = rows.filter((r) => !r.pick.result && r.call.status === "open");
   else shown = settled;
 
-  // rank and stats come from their public profile (the same numbers for everyone). someone who
-  // hasn't opened the app since profiles existed doesn't have one yet, so if you're in an arena
-  // with them, their player record fills in until they do
-  const record = players.find((p) => p.uid === target);
-  const stats = profile ?? (record && { ...record, bestWin: record.bestWin ?? 0, streak: record.streak ?? 0, name: record.displayName });
+  // rank and stats in that arena (nothing saved there yet, before the migration, is a fresh start).
+  // with no arena in common there are none, just their best rank from their profile
+  const stats = arena ? savedMember ?? newMember(target, arena.id, 0) : null;
   const glory = stats?.glory ?? 100;
-  const tier = stats?.rankTier ?? 1;
+  const tier = stats ? stats.rankTier : profile?.peakRank ?? 1;
   const next = progressToNext(glory, tier);
   const wins = stats?.wins ?? 0;
   const calledCount = stats?.calls ?? 0;
@@ -115,6 +121,25 @@ export default function RecordView({ uid }: { uid: string | null }) {
         )}
       </div>
 
+      {/* which arena all of this is for */}
+      {arena && (
+        <div className="record-arena">
+          {shared.length > 1 ? (
+            <label className="arena-pill small">
+              <select value={arena.id} onChange={(e) => setArenaId(e.target.value)} aria-label="Arena">
+                {shared.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <span className="label">{arena.name}</span>
+          )}
+        </div>
+      )}
+
       {/* who it is, their rank, and how far to the next one */}
       <div className="panel record-you">
         <div className="record-face">
@@ -125,21 +150,34 @@ export default function RecordView({ uid }: { uid: string | null }) {
         </div>
         <div className="record-who">
           <p className="record-name one-line">{isMe ? player?.displayName ?? profile?.name : nameOf(target)}</p>
-          <p className="record-rank one-line">
-            <span className="rank-name-inline">{rankName(tier)}</span> · <span className="glory">{formatGlory(glory)}</span>
-          </p>
-          <p className="muted one-line">
-            {stats?.onTheLine ? "On the line" : next.nextName ? `${next.toGo} Glory to ${next.nextName}` : "Top rank"}
-          </p>
+          {stats ? (
+            <>
+              <p className="record-rank one-line">
+                <span className="rank-name-inline">{rankName(tier)}</span> · <span className="glory">{formatGlory(glory)}</span>
+              </p>
+              <p className="muted one-line">
+                {stats.onTheLine ? "On the line" : next.nextName ? `${next.toGo} Glory to ${next.nextName}` : "Top rank"}
+              </p>
+            </>
+          ) : (
+            <p className="record-rank one-line">
+              Best rank · <span className="rank-name-inline">{rankName(tier)}</span>
+            </p>
+          )}
         </div>
       </div>
 
-      <h2>Glory over time</h2>
-      <div className="panel record-chart">
-        <GloryChart points={history} glory={glory} tier={tier} />
-      </div>
+      {stats && (
+        <>
+          <h2>Glory over time</h2>
+          <div className="panel record-chart">
+            <GloryChart points={history} glory={glory} tier={tier} />
+          </div>
+        </>
+      )}
 
       {/* picks on yourself don't count in any of these */}
+      {stats && (
       <div className="stat-boxes">
         <div className="stat-box">
           <span className="big-number">
@@ -156,32 +194,16 @@ export default function RecordView({ uid }: { uid: string | null }) {
           <span className="stat-label">Streak</span>
         </div>
       </div>
-
-      {!isMe && shared.length === 0 && (
-        <p className="muted record-private">You&apos;re not in an arena with {firstName}, so their picks stay private.</p>
       )}
 
-      {(isMe || shared.length > 0) && (
+      {!isMe && shared.length === 0 && (
+        <p className="muted record-private">You&apos;re not in an arena together, so {firstName}&apos;s Glory and picks stay private.</p>
+      )}
+
+      {arena && (
         <>
           <div className="record-list-head">
-            <h2 className="one-line">
-              {isMe
-                ? "Settled"
-                : `${firstName} in ${arenaFilter === "all" ? (shared.length === 1 ? shared[0].name : "your arenas") : arenaName(arenaFilter)}`}
-            </h2>
-            {/* which arena: all of them, or one */}
-            {shared.length > 1 && (
-              <label className="arena-pill small">
-                <select value={arenaFilter} onChange={(e) => setArenaFilter(e.target.value)} aria-label="Arena">
-                  <option value="all">All arenas</option>
-                  {shared.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <h2 className="one-line">{isMe ? "Settled" : `${firstName} in ${arena.name}`}</h2>
           </div>
 
           <div className="chips record-chips">
